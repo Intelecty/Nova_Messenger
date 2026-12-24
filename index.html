@@ -2218,7 +2218,7 @@ async function setPin(uid,pin){if(!okId(uid)||!PIN_RE.test(pin))throw new Error(
 const trustedNow=(T,fp)=>T.includes(fp)||!!(LS.g("dev")&&T.includes(LS.g("dev")));
 async function addDev(uid,fp,replaceOld){if(!okId(uid))return;const T=((USERS[uid]||{}).trustedDevs)||[];if(!fp||T.includes(fp))return;const old=replaceOld?LS.g("dev"):null;await db.collection("users").doc(uid).update({trustedDevs:[...T.filter(x=>x!==old),fp]})}
 function pushBot(text){try{const L=JSON.parse(LS.g("botlog")||"[]");L.push(["b",text]);LS.s("botlog",JSON.stringify(L.slice(-60)))}catch(e){}}
-async function alertTo(uid,o){if(!okId(uid))return;const t=Date.now(),device=o.device||devName();await db.collection("users/"+uid+"/alerts").doc(t+"_"+Math.random().toString(36).slice(2,6)).set({t,device,ua:navigator.userAgent,fp:o.fp||"",sid:o.sid||"",result:o.result}).catch(()=>0);if(!o.bot)pushBot("🔐 Вход: "+device+", "+new Date(t).toLocaleString("ru"));if(o.bot)db.collection("users/"+uid+"/botlog").doc(t+"_"+Math.random().toString(36).slice(2,6)).set({t,text:nvLoginMsg(device)}).catch(()=>0)}
+async function alertTo(uid,o){if(!okId(uid))return;const t=Date.now(),device=o.device||devName();await db.collection("users/"+uid+"/alerts").doc(t+"_"+Math.random().toString(36).slice(2,6)).set({t,device,co:o.co||(window.nvCountry?nvCountry():""),ua:navigator.userAgent,fp:o.fp||"",sid:o.sid||"",result:o.result}).catch(()=>0);if(!o.bot)pushBot("🔐 Вход: "+device+(window.nvCountry&&nvCountry()?", "+nvCountry():"")+", "+new Date(t).toLocaleString("ru"));if(o.bot)db.collection("users/"+uid+"/botlog").doc(t+"_"+Math.random().toString(36).slice(2,6)).set({t,text:nvLoginMsg(device)}).catch(()=>0)}
 async function finishLogin(ex,fp,result,silent){if(!silent)await alertTo(ex.id,{fp,sid:SID,result,bot:true});LS.s("as",ex.id);LS.s("loginAt",String(Date.now()));LS.s("pinok",ex.id);if((ex.trustedDevs||[]).includes(fp))LS.s("dev",fp);location.reload()}
 function gateMsg(m,busy){$("aerr").textContent=m;$("go").disabled=!!busy}
 async function loginAs(ex){const fp=await fpHash(),T=ex.trustedDevs||[];
@@ -2335,8 +2335,8 @@ function changePin(){const o=ov('<div class="pd" style="gap:10px;width:100%"><h3
   try{await setPin(ME.id,a);o.querySelector(".pd").innerHTML='<div style="text-align:center;padding:20px"><div style="font-size:44px;color:#30d158">✓</div><h3 style="margin:8px 0 0">Успешно изменено!</h3></div>';setTimeout(()=>o.remove(),1200)}
   catch(e){o.querySelector("#cpe").textContent="Ошибка: "+(e.message||e.code)}}}
 function banner(id,html){document.getElementById(id)?.remove();const b=document.createElement("div");b.id=id;b.className="evb";b.style.background="linear-gradient(135deg,#ff9500,#ff3b30)";b.style.flexWrap="wrap";b.innerHTML=html+'<button class="bx" style="position:absolute;right:6px;top:4px;background:none;color:#fff;padding:2px 6px;font-size:16px">✕</button>';b.querySelector(".bx").onclick=()=>b.remove();b.style.margin="8px 10px";b.style.position="relative";b.style.zIndex="2";$("side").prepend(b);return b}
-function watchAlerts(){db.collection("users/"+ME.id+"/alerts").onSnapshot(s=>{const seenT=+LS.g("alseen")||0;const a=s.docs.map(d=>d.data()||{}).filter(x=>x.t>seenT).sort((x,y)=>y.t-x.t)[0];if(!a)return;
- const b=banner("alb",`⚠️ Вход в ваш аккаунт: ${esc(a.device||"")}, ${new Date(a.t).toLocaleString("ru")}, ${esc(a.result||"")}. Это вы? <button id="alY" style="background:#0a84ff;color:#fff">Да, это я</button> <button id="alN" style="background:#ff3b30;color:#fff">Нет, выкинуть</button><div class="mu" style="color:#fff">Уведомление появляется при следующем открытии мессенджера, не мгновенно.</div>`);
+function watchAlerts(){db.collection("users/"+ME.id+"/alerts").onSnapshot(s=>{const seenT=+LS.g("alseen")||0;const a=s.docs.map(d=>d.data()||{}).filter(x=>x.t>seenT&&x.sid!==SID).sort((x,y)=>y.t-x.t)[0];if(!a)return;
+ const b=banner("alb",`⚠️ Вход в ваш аккаунт: ${esc(a.device||"")}, страна: ${esc(a.co||"неизвестна")}, ${new Date(a.t).toLocaleString("ru")}, ${esc(a.result||"")}. Это вы? <button id="alY" style="background:#0a84ff;color:#fff">Да, это я</button> <button id="alN" style="background:#ff3b30;color:#fff">Нет, выкинуть</button>`);
  b.querySelector(".bx").onclick=()=>{LS.s("alseen",String(Date.now()));b.remove()};b.querySelector("#alY").onclick=async()=>{LS.s("alseen",String(Date.now()));b.remove();await addDev(ME.id,a.fp,false).catch(()=>0);
    const b2=banner("alb2",`⚠️ В ваш аккаунт заходили с другого устройства. Чтобы выкинуть его, откройте Настройки → Устройства. <button id="ok2">Понятно</button>`);setTimeout(()=>b2.remove(),8000);b2.querySelector("#ok2").onclick=()=>b2.remove()};
  b.querySelector("#alN").onclick=async()=>{LS.s("alseen",String(Date.now()));b.remove();
@@ -2553,7 +2553,7 @@ async function photoData(f){let d=await shrink(f,720);if(!d)return"";if(d.length
 $("fh").addEventListener("change",ev=>{const fs=Array.from(ev.target.files||[]);ev.target.value="";if(fs.length&&window.nvf)window.nvf.dialog(fs)});
 
 let STORIES=[],POSTS=[];
-function watchStories(){db.collection("stories").onSnapshot(s=>{const now=Date.now();STORIES=[];s.docs.forEach(d=>{const v=d.data()||{};if(v.t<now-864e5){if(v.u===ME.id)db.collection("stories").doc(d.id).delete().catch(()=>0)}else STORIES.push(Object.assign({id:d.id},v))});refreshAct();renderStories()})}
+function watchStories(){db.collection("stories").onSnapshot(s=>{const now=Date.now();STORIES=[];s.docs.forEach(d=>{const v=d.data()||{};if(v.t<now-864e5){if(v.u===ME.id){db.collection("stories").doc(d.id).delete().catch(()=>0);if(window.NvStoryVid)NvStoryVid.del(v)}}else STORIES.push(Object.assign({id:d.id},v))});refreshAct();renderStories()})}
 function renderStories(){let b=document.getElementById("stry");if(!b){b=document.createElement("div");b.id="stry";b.style.cssText="display:flex;gap:12px;overflow-x:auto;padding:10px 12px;scrollbar-width:none";const h=$("side").querySelector("header");h?h.after(b):$("side").prepend(b)}
  const by={};STORIES.forEach(x=>{(by[x.u]=by[x.u]||[]).push(x)});
  const ring=uid=>{const u=USERS[uid]||{name:"?"};return '<div onclick="openStory(\''+esc(uid)+'\')" style="flex:none;width:58px;text-align:center;cursor:pointer"><div style="width:58px;height:58px;border-radius:50%;padding:2px;background:linear-gradient(135deg,var(--ac),#8e7cff)"><div class="sr-in" style="width:100%;height:100%;border-radius:50%;background:var(--sf);overflow:hidden;display:flex;align-items:center;justify-content:center">'+avHTML(u)+'</div></div><div style="font-size:11px;overflow:hidden;text-overflow:ellipsis">'+esc((u.name||"").slice(0,8))+'</div></div>'};
@@ -2601,10 +2601,10 @@ function addStory(){
 #nvSn .nvsn-pub[disabled]{background:#26235a!important;color:#77759b!important;cursor:default}
 `;document.head.appendChild(st)}
  const GR=[["#6c5cff","#ff4d8d"],["#ff9a3c","#ff5e62"],["#0a84ff","#5e5ce6"],["#2c2c2e","#000000"],["#ff375f","#b3001b"],["#00c7ff","#0066ff"],["#58585d","#1c1c1e"],["#14b8a6","#0b5d52"]];
- let mode="m",gi=0,media=null,isV=false,busy=false;
+ let mode="m",gi=0,media=null,isV=false,busy=false,vfile=null;
  const o=document.createElement("div");o.id="nvSn";o.dataset.m="m";
  o.innerHTML='<div class="nvsn-w"><div class="nvsn-top"><button type="button" class="nvsn-x" aria-label="Закрыть">✕</button><div class="nvsn-tabs"><button type="button" data-t="m" class="on">Фото или видео</button><button type="button" data-t="t">Текст</button></div><span></span></div>'
- +'<div class="nvsn-card"><div class="nvsn-mp"><div class="nvsn-empty"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><button type="button" class="nvsn-pick">Выбрать фото или видео</button><div class="nvsn-hint">История исчезнет через выбранное время.</div></div><div class="nvsn-pv"></div><button type="button" class="nvsn-chg">Выбрать другое</button><input class="nvsn-cap" maxlength="160" placeholder="Напишите подпись…"></div>'
+ +'<div class="nvsn-card"><div class="nvsn-mp"><div class="nvsn-empty"><svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg><button type="button" class="nvsn-pick">Выбрать фото или видео</button><div class="nvsn-hint">Видео: до 60 секунд и 100 МБ.</div></div><div class="nvsn-pv"></div><button type="button" class="nvsn-chg">Выбрать другое</button><input class="nvsn-cap" maxlength="160" placeholder="Напишите подпись…"></div>'
  +'<div class="nvsn-tp"><textarea class="nvsn-ta" maxlength="300" rows="1" placeholder="О чём хотите рассказать?"></textarea></div></div>'
  +'<div class="nvsn-dots">'+GR.map((g,i)=>'<button type="button" data-g="'+i+'" style="background:'+g[0]+'!important" aria-label="Цвет '+(i+1)+'"></button>').join("")+'</div>'
  +'<div class="nvsn-bot"><button type="button" class="nvsn-pub" disabled>Опубликовать</button></div></div>'
@@ -2632,7 +2632,12 @@ function addStory(){
  });
  ta.addEventListener("input",()=>{fit();upd()});
  fi.onchange=async ev=>{const f=ev.target.files[0];ev.target.value="";if(!f)return;
-  if((f.type||"").indexOf("video/")===0){if(f.size>120000)return toast("Видео слишком большое: до 120 КБ");const r=new FileReader();r.onload=()=>{if(r.result.length>200000)return toast("Видео слишком большое");setMedia(r.result,true)};r.readAsDataURL(f);return}
+  if((f.type||"").indexOf("video/")===0){
+   if(f.size>NvStoryVid.MAX)return toast("Видео слишком большое: до 100 МБ");
+   const url=URL.createObjectURL(f),t=document.createElement("video");t.preload="metadata";
+   t.onloadedmetadata=()=>{if(isFinite(t.duration)&&t.duration>NvStoryVid.SEC+.5){URL.revokeObjectURL(url);return toast("Видео слишком длинное: до 60 секунд")}vfile=f;setMedia(url,true)};
+   t.onerror=()=>{URL.revokeObjectURL(url);toast("Этот формат видео не поддерживается, попробуйте MP4")};
+   t.src=url;return}
   let d=await shrink(f,720).catch(()=>"");if(d&&d.length>200000)d=await shrink(f,480).catch(()=>"");
   if(!d)return toast("Не удалось прикрепить фото");setMedia(d,false)};
  function renderTxt(t,g){
@@ -2645,11 +2650,13 @@ function addStory(){
   const y0=H/2-(lines.length-1)*lh/2;lines.forEach((l,i)=>x.fillText(l,W/2,y0+i*lh));
   let d=cv.toDataURL("image/jpeg",.86);if(d.length>260000)d=cv.toDataURL("image/jpeg",.7);return d}
  pub.onclick=async()=>{if(pub.disabled||busy)return;busy=true;upd();const old=pub.textContent;pub.textContent="Публикуем…";
-  try{let d,v=0,c="";
+  try{let d,v=0,c="",st=null;
    if(mode==="t"){d=renderTxt(ta.value.trim(),GR[gi])}else{d=media;v=isV?1:0;c=cap.value.trim().slice(0,160)}
-   await db.collection("stories").doc(ME.id+"_"+Date.now()).set({u:ME.id,t:Date.now(),d,c,v});
+   if(v){st=await NvStoryVid.put(ME.id,vfile,n=>{pub.textContent="Загружаем видео… "+n+"%"});d=st.d||""}
+   try{await db.collection("stories").doc(ME.id+"_"+Date.now()).set(Object.assign({u:ME.id,t:Date.now(),d,c,v},st||{}))}
+   catch(e){await NvStoryVid.del(st);throw e}
    close();toast("История опубликована")}
-  catch(e){busy=false;pub.textContent=old;upd();toast("Не удалось опубликовать")}};
+  catch(e){busy=false;pub.textContent=old;upd();toast(e&&e.message==="storage"?"Видео больше 12 МБ не загрузилось: проверьте Firebase Storage":"Не удалось опубликовать")}};
  paint();upd();
 }
 function openStory(uid){const L=STORIES.filter(x=>x.u===uid).sort((a,b)=>a.t-b.t);if(!L.length)return;let i=0,timer=null;
@@ -3218,13 +3225,16 @@ function nvCdBlock(){nvCdInit();if(nvCdGet()>=NV_CD_MS)return false;
  const t=o.querySelector("#nvcdT"),upd=function(){const g=nvCdGet();t.innerHTML="Вы не отыграли 1 час.<br>Вы отыграли: <b>"+nvCdFmt(g)+"</b>"};upd();
  const iv=setInterval(function(){if(!o.isConnected){clearInterval(iv);return}upd();if(nvCdGet()>=NV_CD_MS){clearInterval(iv);o.remove()}},1000);
  o.querySelector("#nvcdOk").onclick=function(){o.remove()};return true}
-/* ---- Антиспам регистрации: больше 5 попыток создать аккаунт за 10 минут = блок создания на 5 часов (300 минут) ---- */
-var NV_SP_K="nv_regspam",NV_SP_B="nv_regblock",NV_SP_MS=18000000,NV_SP_N=5,NV_SP_W=600000;
-function nvSpamMsg(ms){return"🚫 Вы слишком часто создаёте аккаунты. Создание заблокировано на 5 часов (300 минут). Осталось: "+nvCdFmt(ms)}
-function nvSpam(){try{const now=Date.now(),until=+localStorage.getItem(NV_SP_B)||0;if(until>now)return nvSpamMsg(until-now);
+/* ---- Антиспам регистрации: больше 5 попыток за 10 минут = КД 1 минута; больше 5 попыток за 1 минуту (быстрый спам) = КД 10 минут ---- */
+var NV_SP_K="nv_regspam",NV_SP_B="nv_regblock2",NV_SP_N=5,NV_SP_W=600000,NV_SP_FAST=60000,NV_SP_SHORT=60000,NV_SP_LONG=600000;
+function nvSpamMsg(ms){return"🚫 Вы слишком часто создаёте аккаунты. Подождите: "+nvCdFmt(ms)}
+function nvSpam(){try{const now=Date.now(),until=+localStorage.getItem(NV_SP_B)||0;
+ if(until-now>NV_SP_SHORT)return nvSpamMsg(until-now);/* уже идёт длинный КД, не продлеваем */
  let a=JSON.parse(localStorage.getItem(NV_SP_K)||"[]").filter(function(t){return now-t<NV_SP_W});a.push(now);
- if(a.length>NV_SP_N){localStorage.setItem(NV_SP_B,String(now+NV_SP_MS));localStorage.removeItem(NV_SP_K);return nvSpamMsg(NV_SP_MS)}
- localStorage.setItem(NV_SP_K,JSON.stringify(a))}catch(e){}return""}
+ const block=function(ms){localStorage.setItem(NV_SP_B,String(now+ms));localStorage.removeItem(NV_SP_K);return nvSpamMsg(ms)};
+ if(a.filter(function(t){return now-t<NV_SP_FAST}).length>NV_SP_N)return block(NV_SP_LONG);
+ if(until<=now&&a.length>NV_SP_N)return block(NV_SP_SHORT);
+ localStorage.setItem(NV_SP_K,JSON.stringify(a));if(until>now)return nvSpamMsg(until-now)}catch(e){}return""}
 function addAccount(){if(nvCdBlock())return;saveAcc();window.ADDING=true;const a=document.getElementById("auth");if(!a)return;
  a.style.display="";a.style.position="fixed";a.style.inset="0";a.style.zIndex="600";a.style.overflow="auto";a.style.background="var(--bg)";a.classList.remove("hide");
  ["ph","un","nm","pin"].forEach(id=>{const e=$(id);if(e)e.value=""});$("aerr").textContent="";
@@ -4477,7 +4487,8 @@ function openFolders(){document.addEventListener("keydown",window.ESCH=window.ES
 o.querySelector("#fa2").onclick=()=>{const n=o.querySelector("#fn").value.trim();if(!n)return o.querySelector("#fn").focus();const F=FLD(),f={id:"f"+Date.now(),n:n.slice(0,20),ids:[]};F.push(f);sv(F);folderPick(f.id,dr)};
 o.addEventListener("click",e=>{const d=e.target.dataset.d,ed=e.target.dataset.e;if(d)sv(FLD().filter(f=>f.id!==d));if(ed)folderPick(ed,dr)});dr()}
 function folderPick(fid,done){const F=FLD(),f=F.find(x=>x.id===fid);if(!f)return;const o=ov(`<div class="pd"><div class="row"><h3 class="g">${esc(f.n)}</h3><button onclick="this.closest('.ov').remove()">✕</button></div><div class="mu">Выберите чаты для этой папки</div>${INB.map(i=>USERS[i.id]).filter(Boolean).map(u=>`<label class="set"><span class="row">${avHTML(u)} ${esc(u.name)}</span><input type="checkbox" data-u="${u.id}" ${f.ids.includes(u.id)?"checked":""} style="width:auto"></label>`).join("")||'<div class="mu">Пока нет чатов</div>'}<button class="p" id="fs">Готово</button></div>`);o.querySelector("#fs").onclick=()=>{f.ids=[...o.querySelectorAll("input:checked")].map(x=>x.dataset.u);LS.s("fld",JSON.stringify(F));o.remove();renderList();done&&done()}}
-const SID=(()=>{let s=LS.g("sid");if(!s){s=Math.random().toString(36).slice(2,10);LS.s("sid",s)}return s})(),devName=()=>{const u=navigator.userAgent;return(/Edg/.test(u)?"Edge":/OPR/.test(u)?"Opera":/Firefox/.test(u)?"Firefox":/Chrome/.test(u)?"Chrome":/Safari/.test(u)?"Safari":"Браузер")+" · "+(/iPhone/.test(u)?"iPhone":/iPad/.test(u)?"iPad":/Android/.test(u)?"Android":/Windows/.test(u)?"Windows":/Mac/.test(u)?"Mac":/Linux/.test(u)?"Linux":"устройство")};
+try{navigator.userAgentData&&navigator.userAgentData.getHighEntropyValues(["model"]).then(v=>{if(v&&v.model)LS.s("nvmodel",String(v.model).replace(/·/g," ").slice(0,40))}).catch(()=>0)}catch(e){}
+const SID=(()=>{let s=LS.g("sid");if(!s){s=Math.random().toString(36).slice(2,10);LS.s("sid",s)}return s})(),devName=()=>{const u=navigator.userAgent;return(/Edg/.test(u)?"Edge":/OPR/.test(u)?"Opera":/Firefox/.test(u)?"Firefox":/Chrome/.test(u)?"Chrome":/Safari/.test(u)?"Safari":"Браузер")+" · "+(/iPhone/.test(u)?"iPhone":/iPad/.test(u)?"iPad":/Android/.test(u)?"Android"+(LS.g("nvmodel")?" ("+LS.g("nvmodel")+")":""):/Windows/.test(u)?"Windows":/Mac/.test(u)?"Mac":/Linux/.test(u)?"Linux":"устройство")};
 function devTick(){const L=ME.sess||[];if((ME.kick||[]).includes(SID)){kickOut();return}if(L.length&&!L.some(x=>x.id===SID)&&LS.g("sreg")==="1"&&!window.KO){window.KO=1;kicked();return}const n=L.filter(x=>x.id!==SID&&Date.now()-x.t<30*864e5).concat([{id:SID,n:devName(),co:nvCountry(),t:Date.now(),c:Number(LS.g("loginAt"))||(L.find(x=>x.id===SID)||{}).c||Date.now()}]);LS.s("sreg","1");db.collection("users").doc(ME.id).update({sess:n.slice(-8)}).catch(()=>{})}
 function kicked(){const l=document.createElement("div");l.style.cssText="position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;background:#000d;padding:16px";l.innerHTML='<div class="card" style="text-align:center"><h2 style="margin:0">Сеанс завершён</h2><div class="mu">Этот сеанс завершили на другом устройстве.</div><button class="p" id="kb">Войти снова</button></div>';document.body.appendChild(l);l.querySelector("#kb").onclick=()=>{l.remove();window.KO=0;LS.s("sreg","0");devTick()}}
 function openDevices(){if(window.nvOpenDevices)return window.nvOpenDevices();const L=ME.sess||[],o=ov(`<div class="pd"><h3>Устройства</h3>${L.map((x,i)=>`<div class="set"><span>${x.id===SID?"📱":"💻"} <b>${esc(x.n)}</b>${x.id===SID?" · это устройство":""}<br><small class="mu">Вход: ${new Date(x.c).toLocaleString("ru")} · активность: ${x.id===SID?"сейчас":new Date(x.t).toLocaleString("ru")}</small></span>${x.id!==SID?`<button data-k="${i}">Выкинуть</button>`:""}</div>`).join("")||'<div class="mu">Нет данных</div>'}<button class="p" id="ks">Выкинуть все другие устройства</button><div class="mu">Выкинутое устройство при следующей проверке (до минуты) выходит и входит снова только по PIN.</div><button id="pc">🔑 Сменить PIN</button></div>`);
@@ -5429,7 +5440,7 @@ body.ui-ios #snd.nv-sp::before{content:none!important}
         '<div class="nvgc-top" style="--pat:'+nvgxPat(pat[1])+'">'+
           '<div class="nvgc-pat"></div>'+
           '<div class="nvgc-bar"><button type="button" class="nvgc-btn" data-a="close" aria-label="Закрыть">✕</button><button type="button" class="nvgc-btn" data-a="link" aria-label="Скопировать ссылку">🔗</button></div>'+
-          '<div class="nvgc-hero" style="filter:'+mod[1]+'">'+heroHTML+'</div>'+
+          '<div class="nvgc-hero">'+heroHTML+'</div>'+
           '<div class="nvgc-name">'+esc(d.name)+'</div>'+
           '<span class="nvgc-num">Коллекционный #'+fmt(d.num)+'</span>'+
         '</div>'+
@@ -7564,7 +7575,41 @@ html[data-nvfont] body,html[data-nvfont] button,html[data-nvfont] input,html[dat
              inter:['Inter / iOS','Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif'],
              mono:['JetBrains Mono','"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace'],
              serif:['Playfair Display / Serif','"Playfair Display", Georgia, "Times New Roman", serif'],
-             minecraft:['Minecraft','Monocraft, "Press Start 2P", ui-monospace, Menlo, Consolas, monospace']};
+             minecraft:['Minecraft','Monocraft, "Press Start 2P", ui-monospace, Menlo, Consolas, monospace'],
+             manrope:['Manrope','"Manrope", sans-serif'],
+             montserrat:['Montserrat','"Montserrat", sans-serif'],
+             nunito:['Nunito','"Nunito", sans-serif'],
+             comfortaa:['Comfortaa','"Comfortaa", sans-serif'],
+             exo:['Exo 2','"Exo 2", sans-serif'],
+             unbounded:['Unbounded','"Unbounded", sans-serif'],
+             oswald:['Oswald','"Oswald", sans-serif'],
+             caveat:['Caveat','"Caveat", cursive'],
+             pacifico:['Pacifico','"Pacifico", cursive'],
+             lobster:['Lobster','"Lobster", cursive'],
+             f0:['Open Sans','"Open Sans", sans-serif'],
+             f1:['Roboto Slab','"Roboto Slab", sans-serif'],
+             f2:['PT Sans','"PT Sans", sans-serif'],
+             f3:['PT Serif','"PT Serif", sans-serif'],
+             f4:['Ubuntu','"Ubuntu", sans-serif'],
+             f5:['Noto Sans','"Noto Sans", sans-serif'],
+             f6:['Fira Sans','"Fira Sans", sans-serif'],
+             f7:['IBM Plex Sans','"IBM Plex Sans", sans-serif'],
+             f8:['Source Sans 3','"Source Sans 3", sans-serif'],
+             f9:['Jost','"Jost", sans-serif'],
+             f10:['Raleway','"Raleway", sans-serif'],
+             f11:['Lora','"Lora", sans-serif'],
+             f12:['Yanone Kaffeesatz','"Yanone Kaffeesatz", sans-serif'],
+             f13:['Philosopher','"Philosopher", sans-serif'],
+             f14:['Amatic SC','"Amatic SC", sans-serif'],
+             f15:['Balsamiq Sans','"Balsamiq Sans", sans-serif'],
+             f16:['Russo One','"Russo One", sans-serif'],
+             f17:['Marck Script','"Marck Script", sans-serif'],
+             f18:['Bad Script','"Bad Script", sans-serif'],
+             f19:['Neucha','"Neucha", sans-serif'],
+             f20:['Pangolin','"Pangolin", sans-serif'],
+             f21:['Kelly Slab','"Kelly Slab", sans-serif'],
+             f22:['Ruslan Display','"Ruslan Display", sans-serif'],
+             f23:['Press Start 2P','"Press Start 2P", sans-serif']};
   function read(){ try{ return Object.assign({},DEF,JSON.parse(LS.g(KEY)||'{}')); }catch(e){ return Object.assign({},DEF); } }
   function write(p){ LS.s(KEY,JSON.stringify(p)); }
   function digits(x){ return String(x||'').replace(/\D/g,''); }
@@ -7793,7 +7838,7 @@ html[data-nvfont] body,html[data-nvfont] button,html[data-nvfont] input,html[dat
     var items=Object.keys(P.FONTS).map(function(k){
       var f=P.FONTS[k], ff=f[1].replace(/"/g,'&quot;');
       return '<button type="button" class="nvfn-it'+(cur===k?' on':'')+'" data-font="'+k+'"><span class="nvfn-top"><b>'+f[0]+'</b><span class="nvfn-ck">✓</span></span>'+
-        '<span class="nvfn-pv" style="font-family:'+ff+'">Привет, Nova! Aa Бб Вв 0123</span></button>';
+        '<span class="nvfn-pv" style="font-family:'+ff+' !important">Привет, Nova! Aa Бб Вв 0123</span></button>';
     }).join('');
     return '<div class="nvpg-body"><div class="nvsec"><div class="nvsec-t">Шрифт Nova Messenger</div>'+
       '<div class="mu">Применяется ко всему мессенджеру на этом устройстве. Minecraft — шрифт Monocraft, нужен интернет для загрузки.</div>'+
@@ -18262,7 +18307,22 @@ function shell(){if(nvIsPhone()&&(TAB==="cur"||TAB==="res"))TAB="theme";var b=TA
  L10.be={"Настройки":"Налады","Аккаунт":"Акаунт","Настройки чатов":"Налады чатаў","Конфиденциальность":"Канфідэнцыяльнасць","Уведомления":"Апавяшчэнні","Данные и память":"Даныя і памяць","Папки с чатами":"Папкі з чатамі","Устройства":"Прылады","Энергосбережение":"Энергазберажэнне","Язык":"Мова","Каналы":"Каналы","Заблокированные":"Заблакаваныя","Звёзды":"Зоркі","Номер, имя пользователя, «О себе»":"Нумар, імя карыстальніка, «Пра сябе»","Обои, ночной режим, анимации":"Шпалеры, начны рэжым, анімацыі","Время захода, устройства, ключи доступа":"Час наведвання, прылады, ключы доступу","Звуки, не беспокоить":"Гукі, званкі, не турбаваць","Кэш, загрузка медиафайлов":"Кэш, загрузка медыяфайлаў","Сортировка чатов по папкам":"Сартаванне чатаў па папках","Управление активными сеансами":"Кіраванне актыўнымі сеансамі"};
  L10.tr={"Настройки":"Ayarlar","Аккаунт":"Hesap","Настройки чатов":"Sohbet Ayarları","Конфиденциальность":"Gizlilik","Уведомления":"Bildirimler","Данные и память":"Veri ve Depolama","Папки с чатами":"Sohbet Klasörleri","Устройства":"Cihazlar","Энергосбережение":"Güç Tasarrufu","Язык":"Dil","Каналы":"Kanallar","Заблокированные":"Engellenenler","Звёзды":"Yıldızlar","Номер, имя пользователя, «О себе»":"Telefon, kullanıcı adı, hakkında","Обои, ночной режим, анимации":"Duvar kâğıtları, gece modu, animasyonlar","Время захода, устройства, ключи доступа":"Son görülme, cihazlar, erişim anahtarları","Звуки, не беспокоить":"Sesler, aramalar, rahatsız etme","Кэш, загрузка медиафайлов":"Önbellek, medya yükleme","Сортировка чатов по папкам":"Sohbetleri klasörlere ayır","Управление активными сеансами":"Etkin oturumları yönet"};
  L10.zh={"Настройки":"设置","Аккаунт":"账户","Настройки чатов":"聊天设置","Конфиденциальность":"隐私","Уведомления":"通知","Данные и память":"数据与存储","Папки с чатами":"聊天文件夹","Устройства":"设备","Энергосбережение":"省电模式","Язык":"语言","Каналы":"频道","Заблокированные":"已屏蔽用户","Звёзды":"星星","Номер, имя пользователя, «О себе»":"手机号、用户名、个人简介","Обои, ночной режим, анимации":"壁纸、夜间模式、动画","Время захода, устройства, ключи доступа":"最后上线、设备、访问密钥","Звуки, не беспокоить":"声音、通话、勿扰","Кэш, загрузка медиафайлов":"缓存、媒体下载","Сортировка чатов по папкам":"按文件夹整理聊天","Управление активными сеансами":"管理活动会话"};
- var ORDER=["ru","en","uk","be","tr","zh"];
+   LN.es="Español";L10.es={"Настройки": "Ajustes", "Аккаунт": "Cuenta", "Настройки чатов": "Ajustes de chats", "Конфиденциальность": "Privacidad", "Уведомления": "Notificaciones", "Данные и память": "Datos y memoria", "Папки с чатами": "Carpetas de chats", "Устройства": "Dispositivos", "Энергосбережение": "Ahorro de energía", "Язык": "Idioma", "Каналы": "Canales", "Заблокированные": "Bloqueados", "Звёзды": "Estrellas", "Номер, имя пользователя, «О себе»": "Número, nombre de usuario, biografía", "Обои, ночной режим, анимации": "Fondos, modo nocturno, animaciones", "Время захода, устройства, ключи доступа": "Última conexión, dispositivos, claves de acceso", "Звуки, не беспокоить": "Sonidos, no molestar", "Кэш, загрузка медиафайлов": "Caché, descarga de archivos", "Сортировка чатов по папкам": "Ordenar chats por carpetas", "Управление активными сеансами": "Gestionar sesiones activas"};FL.es=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">ES</text>');
+  LN.de="Deutsch";L10.de={"Настройки": "Einstellungen", "Аккаунт": "Konto", "Настройки чатов": "Chat-Einstellungen", "Конфиденциальность": "Datenschutz", "Уведомления": "Mitteilungen", "Данные и память": "Daten und Speicher", "Папки с чатами": "Chat-Ordner", "Устройства": "Geräte", "Энергосбережение": "Energiesparen", "Язык": "Sprache", "Каналы": "Kanäle", "Заблокированные": "Blockiert", "Звёзды": "Sterne", "Номер, имя пользователя, «О себе»": "Nummer, Benutzername, Bio", "Обои, ночной режим, анимации": "Hintergründe, Nachtmodus, Animationen", "Время захода, устройства, ключи доступа": "Zuletzt online, Geräte, Passkeys", "Звуки, не беспокоить": "Töne, Nicht stören", "Кэш, загрузка медиафайлов": "Cache, Medien-Downloads", "Сортировка чатов по папкам": "Chats in Ordner sortieren", "Управление активными сеансами": "Aktive Sitzungen verwalten"};FL.de=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">DE</text>');
+  LN.fr="Français";L10.fr={"Настройки": "Paramètres", "Аккаунт": "Compte", "Настройки чатов": "Paramètres des chats", "Конфиденциальность": "Confidentialité", "Уведомления": "Notifications", "Данные и память": "Données et stockage", "Папки с чатами": "Dossiers de chats", "Устройства": "Appareils", "Энергосбережение": "Économie d’énergie", "Язык": "Langue", "Каналы": "Chaînes", "Заблокированные": "Bloqués", "Звёзды": "Étoiles", "Номер, имя пользователя, «О себе»": "Numéro, nom d’utilisateur, bio", "Обои, ночной режим, анимации": "Fonds d’écran, mode nuit, animations", "Время захода, устройства, ключи доступа": "Dernière connexion, appareils, clés d’accès", "Звуки, не беспокоить": "Sons, ne pas déranger", "Кэш, загрузка медиафайлов": "Cache, téléchargement des médias", "Сортировка чатов по папкам": "Trier les chats par dossiers", "Управление активными сеансами": "Gérer les sessions actives"};FL.fr=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">FR</text>');
+  LN.it="Italiano";L10.it={"Настройки": "Impostazioni", "Аккаунт": "Account", "Настройки чатов": "Impostazioni chat", "Конфиденциальность": "Privacy", "Уведомления": "Notifiche", "Данные и память": "Dati e memoria", "Папки с чатами": "Cartelle chat", "Устройства": "Dispositivi", "Энергосбережение": "Risparmio energetico", "Язык": "Lingua", "Каналы": "Canali", "Заблокированные": "Bloccati", "Звёзды": "Stelle", "Номер, имя пользователя, «О себе»": "Numero, nome utente, bio", "Обои, ночной режим, анимации": "Sfondi, modalità notte, animazioni", "Время захода, устройства, ключи доступа": "Ultimo accesso, dispositivi, passkey", "Звуки, не беспокоить": "Suoni, non disturbare", "Кэш, загрузка медиафайлов": "Cache, download dei media", "Сортировка чатов по папкам": "Ordina le chat in cartelle", "Управление активными сеансами": "Gestisci le sessioni attive"};FL.it=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">IT</text>');
+  LN.pt="Português";L10.pt={"Настройки": "Configurações", "Аккаунт": "Conta", "Настройки чатов": "Configurações de conversas", "Конфиденциальность": "Privacidade", "Уведомления": "Notificações", "Данные и память": "Dados e armazenamento", "Папки с чатами": "Pastas de conversas", "Устройства": "Dispositivos", "Энергосбережение": "Economia de energia", "Язык": "Idioma", "Каналы": "Canais", "Заблокированные": "Bloqueados", "Звёзды": "Estrelas", "Номер, имя пользователя, «О себе»": "Número, nome de usuário, bio", "Обои, ночной режим, анимации": "Papéis de parede, modo noturno, animações", "Время захода, устройства, ключи доступа": "Visto por último, dispositivos, chaves de acesso", "Звуки, не беспокоить": "Sons, não perturbe", "Кэш, загрузка медиафайлов": "Cache, download de mídia", "Сортировка чатов по папкам": "Organizar conversas em pastas", "Управление активными сеансами": "Gerenciar sessões ativas"};FL.pt=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">PT</text>');
+  LN.pl="Polski";L10.pl={"Настройки": "Ustawienia", "Аккаунт": "Konto", "Настройки чатов": "Ustawienia czatów", "Конфиденциальность": "Prywatność", "Уведомления": "Powiadomienia", "Данные и память": "Dane i pamięć", "Папки с чатами": "Foldery czatów", "Устройства": "Urządzenia", "Энергосбережение": "Oszczędzanie energii", "Язык": "Język", "Каналы": "Kanały", "Заблокированные": "Zablokowani", "Звёзды": "Gwiazdki", "Номер, имя пользователя, «О себе»": "Numer, nazwa użytkownika, bio", "Обои, ночной режим, анимации": "Tapety, tryb nocny, animacje", "Время захода, устройства, ключи доступа": "Ostatnia aktywność, urządzenia, klucze dostępu", "Звуки, не беспокоить": "Dźwięki, nie przeszkadzać", "Кэш, загрузка медиафайлов": "Pamięć podręczna, pobieranie multimediów", "Сортировка чатов по папкам": "Sortowanie czatów w folderach", "Управление активными сеансами": "Zarządzanie aktywnymi sesjami"};FL.pl=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">PL</text>');
+  LN.nl="Nederlands";L10.nl={"Настройки": "Instellingen", "Аккаунт": "Account", "Настройки чатов": "Chatinstellingen", "Конфиденциальность": "Privacy", "Уведомления": "Meldingen", "Данные и память": "Gegevens en opslag", "Папки с чатами": "Chatmappen", "Устройства": "Apparaten", "Энергосбережение": "Energiebesparing", "Язык": "Taal", "Каналы": "Kanalen", "Заблокированные": "Geblokkeerd", "Звёзды": "Sterren", "Номер, имя пользователя, «О себе»": "Nummer, gebruikersnaam, bio", "Обои, ночной режим, анимации": "Achtergronden, nachtmodus, animaties", "Время захода, устройства, ключи доступа": "Laatst gezien, apparaten, toegangssleutels", "Звуки, не беспокоить": "Geluiden, niet storen", "Кэш, загрузка медиафайлов": "Cache, media downloaden", "Сортировка чатов по папкам": "Chats in mappen sorteren", "Управление активными сеансами": "Actieve sessies beheren"};FL.nl=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">NL</text>');
+  LN.kk="Қазақша";L10.kk={"Настройки": "Параметрлер", "Аккаунт": "Аккаунт", "Настройки чатов": "Чат параметрлері", "Конфиденциальность": "Құпиялылық", "Уведомления": "Хабарландырулар", "Данные и память": "Деректер мен жад", "Папки с чатами": "Чат қалталары", "Устройства": "Құрылғылар", "Энергосбережение": "Қуат үнемдеу", "Язык": "Тіл", "Каналы": "Арналар", "Заблокированные": "Бұғатталғандар", "Звёзды": "Жұлдыздар", "Номер, имя пользователя, «О себе»": "Нөмір, пайдаланушы аты, «Өзім туралы»", "Обои, ночной режим, анимации": "Тұсқағаз, түнгі режим, анимациялар", "Время захода, устройства, ключи доступа": "Желіде болған уақыт, құрылғылар, кіру кілттері", "Звуки, не беспокоить": "Дыбыстар, мазаламау", "Кэш, загрузка медиафайлов": "Кэш, медиафайлдарды жүктеу", "Сортировка чатов по папкам": "Чаттарды қалталарға сұрыптау", "Управление активными сеансами": "Белсенді сеанстарды басқару"};FL.kk=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">KK</text>');
+  LN.uz="Oʻzbekcha";L10.uz={"Настройки": "Sozlamalar", "Аккаунт": "Hisob", "Настройки чатов": "Chat sozlamalari", "Конфиденциальность": "Maxfiylik", "Уведомления": "Bildirishnomalar", "Данные и память": "Maʼlumotlar va xotira", "Папки с чатами": "Chat jildlari", "Устройства": "Qurilmalar", "Энергосбережение": "Quvvatni tejash", "Язык": "Til", "Каналы": "Kanallar", "Заблокированные": "Bloklanganlar", "Звёзды": "Yulduzlar", "Номер, имя пользователя, «О себе»": "Raqam, foydalanuvchi nomi, bio", "Обои, ночной режим, анимации": "Fon rasmlari, tungi rejim, animatsiyalar", "Время захода, устройства, ключи доступа": "Oxirgi faollik, qurilmalar, kirish kalitlari", "Звуки, не беспокоить": "Tovushlar, bezovta qilinmasin", "Кэш, загрузка медиафайлов": "Kesh, mediafayllarni yuklash", "Сортировка чатов по папкам": "Chatlarni jildlarga saralash", "Управление активными сеансами": "Faol seanslarni boshqarish"};FL.uz=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">UZ</text>');
+  LN.az="Azərbaycanca";L10.az={"Настройки": "Ayarlar", "Аккаунт": "Hesab", "Настройки чатов": "Çat ayarları", "Конфиденциальность": "Məxfilik", "Уведомления": "Bildirişlər", "Данные и память": "Məlumat və yaddaş", "Папки с чатами": "Çat qovluqları", "Устройства": "Cihazlar", "Энергосбережение": "Enerjiyə qənaət", "Язык": "Dil", "Каналы": "Kanallar", "Заблокированные": "Bloklananlar", "Звёзды": "Ulduzlar", "Номер, имя пользователя, «О себе»": "Nömrə, istifadəçi adı, haqqında", "Обои, ночной режим, анимации": "Divar kağızları, gecə rejimi, animasiyalar", "Время захода, устройства, ключи доступа": "Son görülmə, cihazlar, giriş açarları", "Звуки, не беспокоить": "Səslər, narahat etməyin", "Кэш, загрузка медиафайлов": "Keş, media yükləmə", "Сортировка чатов по папкам": "Çatları qovluqlara ayırmaq", "Управление активными сеансами": "Aktiv seansları idarə etmək"};FL.az=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">AZ</text>');
+  LN.ka="ქართული";L10.ka={"Настройки": "პარამეტრები", "Аккаунт": "ანგარიში", "Настройки чатов": "ჩატის პარამეტრები", "Конфиденциальность": "კონფიდენციალურობა", "Уведомления": "შეტყობინებები", "Данные и память": "მონაცემები და მეხსიერება", "Папки с чатами": "ჩატების საქაღალდეები", "Устройства": "მოწყობილობები", "Энергосбережение": "ენერგიის დაზოგვა", "Язык": "ენა", "Каналы": "არხები", "Заблокированные": "დაბლოკილები", "Звёзды": "ვარსკვლავები", "Номер, имя пользователя, «О себе»": "ნომერი, მომხმარებლის სახელი, ჩემ შესახებ", "Обои, ночной режим, анимации": "ფონები, ღამის რეჟიმი, ანიმაციები", "Время захода, устройства, ключи доступа": "ბოლო აქტივობა, მოწყობილობები, წვდომის გასაღებები", "Звуки, не беспокоить": "ხმები, არ შემაწუხოთ", "Кэш, загрузка медиафайлов": "ქეში, მედიის ჩამოტვირთვა", "Сортировка чатов по папкам": "ჩატების დახარისხება საქაღალდეებში", "Управление активными сеансами": "აქტიური სესიების მართვა"};FL.ka=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">KA</text>');
+  LN.hy="Հայերեն";L10.hy={"Настройки": "Կարգավորումներ", "Аккаунт": "Հաշիվ", "Настройки чатов": "Չաթերի կարգավորումներ", "Конфиденциальность": "Գաղտնիություն", "Уведомления": "Ծանուցումներ", "Данные и память": "Տվյալներ և հիշողություն", "Папки с чатами": "Չաթերի թղթապանակներ", "Устройства": "Սարքեր", "Энергосбережение": "Էներգիայի խնայողություն", "Язык": "Լեզու", "Каналы": "Ալիքներ", "Заблокированные": "Արգելափակվածներ", "Звёзды": "Աստղեր", "Номер, имя пользователя, «О себе»": "Համար, օգտանուն, իմ մասին", "Обои, ночной режим, анимации": "Պաստառներ, գիշերային ռեժիմ, անիմացիաներ", "Время захода, устройства, ключи доступа": "Վերջին այցը, սարքեր, մուտքի բանալիներ", "Звуки, не беспокоить": "Ձայներ, չանհանգստացնել", "Кэш, загрузка медиафайлов": "Քեշ, մեդիայի ներբեռնում", "Сортировка чатов по папкам": "Չաթերի դասավորում թղթապանակներով", "Управление активными сеансами": "Ակտիվ սեանսների կառավարում"};FL.hy=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">HY</text>');
+  LN.ar="العربية";L10.ar={"Настройки": "الإعدادات", "Аккаунт": "الحساب", "Настройки чатов": "إعدادات الدردشة", "Конфиденциальность": "الخصوصية", "Уведомления": "الإشعارات", "Данные и память": "البيانات والتخزين", "Папки с чатами": "مجلدات الدردشة", "Устройства": "الأجهزة", "Энергосбережение": "توفير الطاقة", "Язык": "اللغة", "Каналы": "القنوات", "Заблокированные": "المحظورون", "Звёзды": "النجوم", "Номер, имя пользователя, «О себе»": "الرقم واسم المستخدم والنبذة", "Обои, ночной режим, анимации": "الخلفيات والوضع الليلي والرسوم المتحركة", "Время захода, устройства, ключи доступа": "آخر ظهور والأجهزة ومفاتيح المرور", "Звуки, не беспокоить": "الأصوات وعدم الإزعاج", "Кэш, загрузка медиафайлов": "ذاكرة التخزين المؤقت وتنزيل الوسائط", "Сортировка чатов по папкам": "فرز الدردشات في مجلدات", "Управление активными сеансами": "إدارة الجلسات النشطة"};FL.ar=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">AR</text>');
+  LN.ja="日本語";L10.ja={"Настройки": "設定", "Аккаунт": "アカウント", "Настройки чатов": "チャット設定", "Конфиденциальность": "プライバシー", "Уведомления": "通知", "Данные и память": "データとストレージ", "Папки с чатами": "チャットフォルダ", "Устройства": "デバイス", "Энергосбережение": "省電力", "Язык": "言語", "Каналы": "チャンネル", "Заблокированные": "ブロック済み", "Звёзды": "スター", "Номер, имя пользователя, «О себе»": "電話番号、ユーザー名、自己紹介", "Обои, ночной режим, анимации": "壁紙、ナイトモード、アニメーション", "Время захода, устройства, ключи доступа": "最終ログイン、デバイス、パスキー", "Звуки, не беспокоить": "サウンド、おやすみモード", "Кэш, загрузка медиафайлов": "キャッシュ、メディアのダウンロード", "Сортировка чатов по папкам": "チャットをフォルダで整理", "Управление активными сеансами": "アクティブなセッションの管理"};FL.ja=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">JA</text>');
+  LN.ko="한국어";L10.ko={"Настройки": "설정", "Аккаунт": "계정", "Настройки чатов": "채팅 설정", "Конфиденциальность": "개인정보 보호", "Уведомления": "알림", "Данные и память": "데이터 및 저장공간", "Папки с чатами": "채팅 폴더", "Устройства": "기기", "Энергосбережение": "절전", "Язык": "언어", "Каналы": "채널", "Заблокированные": "차단 목록", "Звёзды": "스타", "Номер, имя пользователя, «О себе»": "전화번호, 사용자 이름, 소개", "Обои, ночной режим, анимации": "배경화면, 야간 모드, 애니메이션", "Время захода, устройства, ключи доступа": "마지막 접속, 기기, 패스키", "Звуки, не беспокоить": "소리, 방해 금지", "Кэш, загрузка медиафайлов": "캐시, 미디어 다운로드", "Сортировка чатов по папкам": "채팅을 폴더로 정리", "Управление активными сеансами": "활성 세션 관리"};FL.ko=S('<rect width="36" height="24" fill="#3a3a42"/><text x="18" y="16" text-anchor="middle" font-size="11" font-weight="700" font-family="Arial" fill="#fff">KO</text>');
+  var ORDER=["ru", "en", "uk", "be", "tr", "zh", "es", "de", "fr", "it", "pt", "pl", "nl", "kk", "uz", "az", "ka", "hy", "ar", "ja", "ko"];
  window.openLang=function(){
   var cur=LS.g("lng")||"ru";
   var o=ov('<div class="pd"><div class="nvlg"><div class="nvlg-hd"><span class="nvlg-ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19M4 7h16M4 17h16"/></svg></span><b>'+tr("Язык")+'</b><button class="g" style="flex:none;margin-left:auto;background:none;font-size:20px" onclick="this.closest(\'.ov\').remove()">✕</button></div>'
@@ -18734,6 +18794,7 @@ function infoTG(id){
  var cph=!!(ph&&window.nvColl&&nvColl.isPh(ph));
  if(ph){var phh=window.nvPaText?nvPaText(ph,u.pha,u.phc,u.phs):E(ph);
   h+='<div class="tg-ph"><div class="nvm-v">'+(cph?'<span class="nvm-coll" data-a="cph" title="Коллекционный номер">'+phh+'</span>':phh)+'</div><div class="nvm-l">'+(cph?"коллекционный номер":"телефон")+'</div></div>'}
+ else h+='<div><div class="nvm-v">Этот номер был убран, чтобы другие его не увидели и не воспользовались</div><div class="nvm-l">телефон</div></div>';
  if(un.main)h+='<div class="tg-un"><div class="nvm-v"><span class="tg-unv">'+(window.nvColl&&nvColl.isUn(un.main)?'<span class="nvm-coll" data-a="cun" title="Коллекционное имя">'+unWrap(u,'@'+E(un.main))+'</span>':unWrap(u,'@'+E(un.main)))+ecoChip(u)+'</span><button type="button" class="nvm-qr" data-a="qr" data-v="'+E(un.main)+'" aria-label="Ссылка на профиль">'+I.qr+'</button></div><div class="nvm-l">имя пользователя</div></div>';
  if(un.alts.length)h+='<div class="tg-also"><span class="nvm-l">а также</span>'+un.alts.map(function(a){return '<button type="button" class="nvm-alt" data-a="alt" data-v="@'+E(a)+'">@'+E(a)+'</button>'}).join("")+'</div>';
  if(u.bd&&!(!own&&p.bd==="nobody")){var bt=bdText(u);if(bt)h+='<div class="tg-bd"><div class="nvm-v">'+E(bt)+'</div><div class="nvm-l">день рождения</div></div>'}
@@ -18935,7 +18996,7 @@ function body(id){
  if(un.alts.length)h+='<div><div class="nvm-alts">'+un.alts.map(function(a){return '<button type="button" class="nvm-alt" data-a="alt" data-v="@'+E(a)+'">@'+E(a)+'</button>'}).join("")+'</div><div class="nvm-l">Другие юзернеймы</div></div>';
  if(bio){var bh;try{bh=typeof lk==="function"?lk(bio):E(bio)}catch(e){bh=E(bio)}if(window.nvPaWrap)bh=nvPaWrap(bh,u.aba,u.abc,u.abs);h+='<div><div class="nvm-v">'+bh+'</div><div class="nvm-l">О себе</div></div>'}
  var ph=own?nvPhShown(ME):(function(){try{return phoneVisible(u)?nvPhShown(u):""}catch(e){return ""}})();
- if(ph)var phh=window.nvPaText?nvPaText(ph,u.pha,u.phc,u.phs):E(ph);h+='<div><div class="nvm-v">'+(window.nvColl&&nvColl.isPh(ph)?'<span class="nvm-coll" data-a="cph" title="Коллекционный номер">'+phh+'</span>':phh)+'</div><div class="nvm-l">Телефон</div></div>';
+ var phh=ph?(window.nvPaText?nvPaText(ph,u.pha,u.phc,u.phs):E(ph)):'Этот номер был убран, чтобы другие его не увидели и не воспользовались';h+='<div><div class="nvm-v">'+(ph&&window.nvColl&&nvColl.isPh(ph)?'<span class="nvm-coll" data-a="cph" title="Коллекционный номер">'+phh+'</span>':phh)+'</div><div class="nvm-l">Телефон</div></div>';
  var sd=since(u);
  if(sd)h+='<div class="nvm-r">'+I.cal+'<span>На Nova с '+E(sd)+'</span></div>';
  if(u.city&&!(!own&&p.city==="nobody"))h+='<div class="nvm-r">'+I.pin+'<span>'+E(u.city)+'</span></div>';
@@ -19870,7 +19931,7 @@ body.lite .av.ecf-666,body.eco .av.ecf-666{animation:none}
     o.forEach(function(op,i){var v=op.v||[];total+=v.length;if(v.indexOf(ME.id)>=0)mine=i});
     var rows=o.map(function(op,i){
       var n=(op.v||[]).length,pct=total?Math.round(n*100/total):0;
-      return '<button type="button" class="nvpoll-o'+(i===mine?" me":"")+'" data-mid="'+esc(m._id||m.id)+'" data-path="'+esc(path||("chats/"+(typeof PID!=="undefined"?PID:"")+"/msgs"))+'" data-i="'+i+'"><i class="nvpoll-bar" style="width:'+pct+'%"></i><span>'+(i===mine?"✓ ":"")+esc(op.t)+'</span><span class="nvpoll-f">'+pct+'%</span></button>';
+      return '<button type="button" class="nvpoll-o'+(i===mine?" me":"")+'" data-mid="'+esc(m._id||m.id)+'" data-path="'+esc(path||("chats/"+(typeof PID!=="undefined"?PID:"")+"/msgs"))+'" data-i="'+i+'"><i class="nvpoll-bar" style="width:'+pct+'%"></i><span>'+(i===mine?"✓ ":"")+esc(op.t)+'</span><span class="nvpoll-f">'+(n?'<b class="nvpoll-n">'+n+'</b>':"")+pct+'%</span></button>';
     }).join("");
     return '<div class="nvpoll"><div class="nvpoll-q">📊 '+esc(m.q)+'</div>'+rows
       +'<div class="nvpoll-f">'+total+' гол.'+(m.an?" · анонимный":"")+'</div></div>';
@@ -20972,6 +21033,40 @@ html body .av.rc.stg{outline:none!important}
   .nvs-hx{display:grid}
 }
 </style>
+<script id="nv-story-video">
+/* видео в историях: файл режется на части (как музыка профиля) и лежит в коллекции mus */
+window.NvStoryVid=(function(){
+ var CH=480000,cache={};
+ function cid(st,k){return st.k+'_'+k}
+ function b64(u){var s='';for(var i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)}
+ function unb64(s){var b=atob(s),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+ var SMALL=12*1024*1024,lib=null;
+ function sdk(){return lib||(lib=import('https://www.gstatic.com/firebasejs/11.0.0/firebase-storage.js'))}
+ /* большие видео (до 100 МБ) кладём в Firebase Storage, как файлы из чатов */
+ async function toStorage(uid,file,prog){
+  var m=await sdk(),stor=m.getStorage(FBAPP);stor.maxUploadRetryTime=20000;
+  var path='files/'+uid+'/story_'+Date.now()+'_'+String(file.name||'video').replace(/[^\w.\-]+/g,'_').slice(-60);
+  var r=m.ref(stor,path),task=m.uploadBytesResumable(r,file,{contentType:file.type||'video/mp4'});
+  await new Promise(function(ok,no){task.on('state_changed',function(x){if(prog)prog(Math.round(x.bytesTransferred*100/x.totalBytes))},no,ok)});
+  return {d:await m.getDownloadURL(r),sp:path}}
+ async function del(st){
+  if(st&&st.sp){try{var m=await sdk();await m.deleteObject(m.ref(m.getStorage(FBAPP),st.sp))}catch(e){}return}
+  if(!st||!st.p)return;for(var k=0;k<st.p;k++)await db.collection('mus').doc(cid(st,k)).delete().catch(function(){})}
+ async function put(uid,file,prog){
+  try{return await toStorage(uid,file,prog)}
+  catch(e){console.warn('Storage:',e&&(e.code||e.message));if(file.size>SMALL)throw new Error('storage')}
+  var buf=new Uint8Array(await file.arrayBuffer()),st={k:uid+'_story_'+Date.now(),p:Math.ceil(buf.length/CH),mt:file.type||'video/mp4'};
+  try{for(var k=0;k<st.p;k++){if(prog)prog(Math.round(k*100/st.p));await db.collection('mus').doc(cid(st,k)).set({d:b64(buf.subarray(k*CH,(k+1)*CH))})}}
+  catch(e){await del(st);throw e}
+  return st}
+ function get(it){
+  if(!it.p)return Promise.resolve(it.d);
+  if(!cache[it.k]){var ps=[];for(var k=0;k<it.p;k++)ps.push(db.collection('mus').doc(cid(it,k)).get().then(function(d){if(!d||!d.exists())throw new Error('нет части видео');return unb64(d.data().d)}));
+   cache[it.k]=Promise.all(ps).then(function(a){return URL.createObjectURL(new Blob(a,{type:it.mt}))}).catch(function(e){delete cache[it.k];throw e})}
+  return cache[it.k]}
+ return {put:put,get:get,del:del,MAX:100*1024*1024,SEC:60}
+})();
+</script>
 <script id="nv-story-js">
 (function(){
   var EMO=['😂','😮','😍','😢','👏','🔥','🎉','💯','🙏','😎','🤝','👍'];
@@ -21079,8 +21174,9 @@ html body .av.rc.stg{outline:none!important}
         vd.oncanplay=function(){if(my!==tok)return;ready=true;sp.style.display='none'};
         vd.onended=function(){if(my!==tok||closed)return;next()};
         vd.onerror=function(){if(my!==tok)return;ready=true;sp.style.display='none';dur=3000};
-        vd.src=it.d;vd.currentTime=0;
-        if(!isPaused())playVid();
+        vd.removeAttribute('src');vd.load();sp.style.display='';
+        NvStoryVid.get(it).then(function(url){if(my!==tok||closed)return;vd.src=url;if(!isPaused())playVid()})
+         .catch(function(){if(my!==tok||closed)return;ready=true;sp.style.display='none';dur=3000;say('Не удалось загрузить видео')});
       }else{
         try{vd.pause()}catch(e){}vd.removeAttribute('src');vd.style.display='none';
         im.style.display='block';
@@ -21162,6 +21258,7 @@ html body .av.rc.stg{outline:none!important}
       if(!(await showConfirm('Удалить эту историю?'))){userPause=false;paintPause();return}
       try{
         await db.collection('stories').doc(it.id).delete();
+        NvStoryVid.del(it);
         L.splice(i,1);
         if(!L.length){close();return}
         userPause=false;paintPause();buildBars();show(Math.min(i,L.length-1));
@@ -23238,10 +23335,362 @@ window.viewAvatar=function(uid,skip){
 (function(){
   if(window.nvSnowApply)return;
   var cv=null,cx=null,fl=[],raf=0,last=0,W=0,H=0,dpr=1,cur=null,rz=0,TWO=Math.PI*2;
+  /* Сугроб и талая вода. Цикл (сек): снег растёт -> тает в воду -> вода стоит -> уходит -> заново */
+  var GROW=60,MELT=45,HOLD=15,DRAIN=20,STEP=8,clock=0,pile=[],rings=[];
+  function smooth(k){k=Math.max(0,Math.min(1,k));return k*k*(3-2*k)}
+  function levels(){
+    var t=clock,m;
+    if(t<GROW)return {s:smooth(t/GROW),w:0,grow:true};
+    t-=GROW;
+    if(t<MELT){m=smooth(t/MELT);return {s:1-m,w:m,grow:false}}
+    t-=MELT;
+    if(t<HOLD)return {s:0,w:1,grow:false};
+    return {s:0,w:1-smooth((t-HOLD)/DRAIN),grow:false};
+  }
+  function maxH(){return Math.min(phone()?40:90,H*.14)}
+  function waterH(l){return Math.max(0,l.w-dry)*maxH()*.55}
+  /* высота поверхности (снег или вода) над нижним краем в точке x */
+  function topAt(x,l){
+    var i=Math.max(0,Math.min(pile.length-1,Math.round(x/STEP)));
+    return waterH(l)+l.s*maxH()*(pile[i]||0);
+  }
+  function resetPile(){
+    pile=[];
+    for(var i=0,n=Math.ceil(W/STEP)+1;i<n;i++)pile.push(.72+Math.sin(i*.13)*.12+Math.sin(i*.047+2)*.1+Math.random()*.04);
+  }
+  function land(x,l){
+    if(l.grow){ /* снежинка добавляет бугорок там, где упала */
+      var i=Math.round(x/STEP),d,j;
+      for(d=-2;d<=2;d++){j=i+d;if(j>=0&&j<pile.length)pile[j]=Math.min(1.15,pile[j]+.012/(1+Math.abs(d)))}
+    }else if(l.w>.15&&rings.length<30)rings.push({x:x,r:1,a:.7});
+  }
+  function ground(t,dt,l,light){
+    var h=maxH(),wh=waterH(l),x,i,y,g,q;
+    if(wh>.5){
+      g=cx.createLinearGradient(0,H-wh,0,H);
+      g.addColorStop(0,"rgba(120,200,255,.45)");g.addColorStop(1,"rgba(30,100,200,.7)");
+      cx.fillStyle=g;cx.beginPath();cx.moveTo(0,H);
+      for(x=0;x<=W+STEP;x+=STEP)cx.lineTo(x,H-wh-(Math.sin(x*.035+t/500)*2+Math.sin(x*.012-t/900)*1.5)*Math.min(1,wh/10));
+      cx.lineTo(W+STEP,H);cx.closePath();cx.fill();
+      cx.lineWidth=1.5;cx.strokeStyle="rgba(210,240,255,.8)";
+      for(i=rings.length-1;i>=0;i--){
+        q=rings[i];q.r+=28*dt;q.a-=.8*dt;
+        if(q.a<=0){rings.splice(i,1);continue}
+        cx.globalAlpha=q.a;cx.beginPath();cx.ellipse(q.x,H-wh,q.r,q.r*.25,0,0,TWO);cx.stroke();
+      }
+      cx.globalAlpha=1;
+    }
+    if(l.s>.01){
+      y=H-wh-h*l.s*1.15;
+      g=cx.createLinearGradient(0,y,0,H-wh);
+      g.addColorStop(0,light?"rgba(205,225,255,.96)":"rgba(255,255,255,.96)");
+      g.addColorStop(1,light?"rgba(150,185,235,.92)":"rgba(196,220,250,.9)");
+      cx.fillStyle=g;cx.beginPath();cx.moveTo(0,H-wh+2);
+      for(i=0;i<pile.length;i++)cx.lineTo(i*STEP,H-topAt(i*STEP,l));
+      cx.lineTo(W+STEP,H-wh+2);cx.closePath();cx.fill();
+    }
+  }
+  /* ПК: сугробы на панелях и снежки мышкой */
+  var ledges=[],scan=0,ball=null,bits=[],trail=[],mouseOn=false;
+  function pc(){try{return !phone()&&matchMedia("(hover:hover) and (pointer:fine)").matches}catch(e){return false}}
+  function inProfile(){return !!document.querySelector('.nvm-card,.pd[data-prof],.ov .pbn')}
+  function noise(i){return .72+Math.sin(i*.13)*.12+Math.sin(i*.047+2)*.1+Math.random()*.04}
+  function scanLedges(){
+    var old=ledges;ledges=[];
+    if(inProfile())return;
+    function add(el,bottom,inset){
+      if(!el)return;
+      var r=el.getBoundingClientRect();
+      if(r.width<80||r.height<20||r.right<=0||r.left>=W)return;
+      var y=bottom?r.bottom:r.top;
+      if(y<12||y>H-4)return;
+      var top=document.elementFromPoint&&document.elementFromPoint(r.left+r.width/2,bottom?y-3:y+3);
+      if(top&&el.contains&&!el.contains(top))return; /* панель чем-то закрыта */
+      var o=null,i,x0=r.left+inset,x1=r.right-inset,n=Math.ceil((x1-x0)/STEP)+1;
+      for(i=0;i<old.length;i++)if(old[i].el===el)o=old[i];
+      var p=o&&o.p.length===n?o.p:null;
+      if(!p){p=[];for(i=0;i<n;i++)p.push(noise(i))}
+      ledges.push({el:el,x0:x0,x1:x1,y:y,p:p});
+    }
+    var w=document.querySelectorAll('.ov .sh,.ov .pd');
+    if(document.querySelector('.ov')){ /* открыто окно: сугроб только на нём */
+      if(w.length)add(w[w.length-1],false,18);
+      return;
+    }
+    add(document.querySelector('#side > header'),true,0);
+    add(document.querySelector('#top'),true,0);
+    add(document.querySelector('#bar'),false,0);
+    add(document.querySelector('#nvnav'),false,22);
+    add(document.querySelector('#mnav'),false,18);
+  }
+  function colAt(L,x){return Math.max(0,Math.min(L.p.length-1,Math.round((x-L.x0)/STEP)))}
+  function ledgeH(L,i,l){var edge=Math.min(1,Math.min(i,L.p.length-1-i)/2+.25);return l.s*(2+(phone()?8:14)*L.p[i])*edge}
+  function drawLedges(l,light){
+    var i,k,L;
+    if(l.s<=.01)return;
+    cx.fillStyle=light?"rgba(185,210,248,.95)":"rgba(245,250,255,.95)";
+    for(k=0;k<ledges.length;k++){
+      L=ledges[k];cx.beginPath();cx.moveTo(L.x0,L.y+1);
+      for(i=0;i<L.p.length;i++)cx.lineTo(Math.min(L.x1,L.x0+i*STEP),L.y-ledgeH(L,i,l));
+      cx.lineTo(L.x1,L.y+1);cx.closePath();cx.fill();
+    }
+  }
+  /* что лежит под точкой: панель, нижний сугроб или ничего */
+  function snowAt(x,y,l){
+    if(l.s<=.05)return null;
+    for(var k=0;k<ledges.length;k++){
+      var L=ledges[k];
+      if(x<L.x0||x>L.x1)continue;
+      var h=ledgeH(L,colAt(L,x),l);
+      if(h>1.5&&y>=L.y-h-8&&y<=L.y+4)return L;
+    }
+    return y>=H-topAt(x,l)-8?"ground":null;
+  }
+  function dent(p,i,amount){
+    for(var d=-3;d<=3;d++){var j=i+d;if(j>=0&&j<p.length)p[j]=Math.max(0,Math.min(1.25,p[j]+amount/(1+Math.abs(d)*.6)))}
+  }
+  /* комок катится по поверхности под курсором и счищает за собой снег */
+  function roll(x,y,l){
+    if(!ball)return;
+    var t=null,k,L,base,px=ball.x;
+    for(k=0;k<ledges.length;k++){
+      L=ledges[k];
+      if(x>=L.x0&&x<=L.x1&&y>=L.y-90&&y<=L.y+24){t=L;break}
+    }
+    base=t?t.y:H-waterH(l);
+    if(!t&&y>=base-maxH()-60)t="ground";
+    ball.x=x;ball.y=t?base-ball.r:y; /* подняли высоко: комок в «руке» */
+    if(!t||l.s<=.05)return;
+    var arr=t==="ground"?pile:t.p,x0=t==="ground"?0:t.x0,
+        from=Math.max(0,Math.floor((Math.min(px,x)-ball.r*.7-x0)/STEP)),
+        to=Math.min(arr.length-1,Math.ceil((Math.max(px,x)+ball.r*.7-x0)/STEP)),area=0,i;
+    if(Math.abs(x-px)>120)from=Math.max(0,Math.floor((x-ball.r*.7-x0)/STEP)); /* прыжок курсора */
+    for(i=from;i<=to;i++){
+      area+=arr[i]*(t==="ground"?l.s*maxH():(phone()?8:14)*l.s)*STEP;
+      arr[i]=0;
+    }
+    ball.r=Math.min(phone()?22:34,Math.sqrt(ball.r*ball.r+area*.12));
+    ball.y=base-ball.r;
+  }
+  /* инструмент «фен»: появляется, когда есть вода */
+  var dry=0,tool=false,btn=null,mx=-99,my=-99,steam=[];
+  function setTool(v){tool=v;if(btn)btn.textContent=v?"Убрать фен":"Высушить воду"}
+  function dryer(t,dt,l){
+    var wh=waterH(l),show=wh>4&&!inProfile();
+    if(show&&!btn){
+      btn=document.createElement("button");btn.type="button";btn.id="nv-dry";
+      btn.style.cssText="position:fixed;right:16px;z-index:9001;width:auto;padding:10px 16px;border:0;border-radius:22px;background:#0a84ff;color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer;box-shadow:0 6px 18px rgba(0,0,0,.35)";
+      btn.onclick=function(){setTool(!tool)};
+      document.body.appendChild(btn);setTool(false);
+    }
+    if(!show){removeTool();}
+    else{
+      var low=maxH()+24,i,els=document.querySelectorAll('#bar,#mnav,#nvnav');
+      for(i=0;i<els.length;i++){var rr=els[i].getBoundingClientRect();if(rr.height&&rr.top>H*.6&&rr.top<H)low=Math.max(low,H-rr.top+10)}
+      btn.style.bottom=Math.round(low)+"px";
+      if(tool){
+        var on=my>=H-wh-110,fy=pc()?my:my-56; /* на телефоне фен над пальцем */
+        if(on){
+          dry=Math.min(1,dry+.3*dt);
+          if(Math.random()<.6)steam.push({x:mx+(Math.random()-.5)*60,y:H-wh,a:.6,r:3+Math.random()*4});
+        }
+        cx.fillStyle="#ff6b6b";cx.strokeStyle="#ff6b6b";cx.lineCap="round";
+        cx.beginPath();cx.arc(mx,fy-6,16,0,TWO);cx.fill();           /* корпус */
+        cx.fillRect(mx-9,fy+2,18,22);                                 /* сопло вниз */
+        cx.lineWidth=9;cx.beginPath();cx.moveTo(mx+12,fy-10);cx.lineTo(mx+32,fy-20);cx.stroke(); /* ручка */
+        if(on){
+          cx.strokeStyle="rgba(255,210,160,.8)";cx.lineWidth=2;
+          for(var k=-1;k<=1;k++){
+            var o=(t/12+k*9+27)%26;
+            cx.beginPath();cx.moveTo(mx+k*8+k*o*.3,fy+30+o);cx.lineTo(mx+k*10+k*o*.4,fy+40+o);cx.stroke();
+          }
+        }
+      }
+    }
+    cx.fillStyle="#e8f4ff";
+    for(var i=steam.length-1;i>=0;i--){
+      var q=steam[i];q.y-=45*dt;q.r+=6*dt;q.a-=.7*dt;
+      if(q.a<=0){steam.splice(i,1);continue}
+      cx.globalAlpha=q.a*.5;cx.beginPath();cx.arc(q.x,q.y,q.r,0,TWO);cx.fill();
+    }
+    cx.globalAlpha=1;
+    /* всё высушили после таяния: начинается новый снег */
+    if(dry>0&&!l.grow&&l.s<.01&&waterH(l)<=.5){clock=0;dry=0;rings=[];resetPile()}
+  }
+  function removeTool(){tool=false;if(btn){btn.remove();btn=null}}
+  function splat(x,y,r){
+    for(var i=0;i<r*2;i++)bits.push({x:x,y:y,vx:(Math.random()-.5)*320,vy:-Math.random()*240,r:1+Math.random()*r*.22,a:1});
+    if(bits.length>300)bits.splice(0,bits.length-300);
+  }
+  /* попадание снежком в аватарку, чат в списке или сообщение */
+  var marks=[];
+  /* цель под комком: смотрим центр и края, чтобы не проскочить в щель между строками */
+  function targetAt(x,y,r){
+    if(!document.elementFromPoint)return null;
+    var d=r*.7,pts=[[0,0],[d,0],[-d,0],[0,d],[0,-d]],i,e,t;
+    for(i=0;i<pts.length;i++){
+      e=document.elementFromPoint(x+pts[i][0],y+pts[i][1]);
+      t=e&&e.closest&&e.closest('.av,#list > .it,#msgs .b,#top');
+      if(t)return t;
+    }
+    return null;
+  }
+  /* проверяем весь путь за кадр, а не только конечную точку */
+  function hitTest(px,py){
+    var x=ball.x,y=ball.y,n=Math.max(1,Math.ceil(Math.hypot(x-px,y-py)/8)),i,t=null,hx,hy;
+    for(i=1;i<=n&&!t;i++){
+      hx=px+(x-px)*i/n;hy=py+(y-py)*i/n;
+      t=targetAt(hx,hy,ball.r);
+      if(t&&t===ball.skip)t=null;
+    }
+    if(!t)return false;
+    ball.x=hx;ball.y=hy;
+    var row=t.closest('#list > .it'),head=document.querySelector('#cNm'),n=row&&row.querySelector('b'),
+        name=n?n.textContent:(t.classList.contains('me')?"себя":(head&&head.textContent)||""),
+        rc=t.getBoundingClientRect(),dots=[],i;
+    for(i=0;i<14;i++){var an=Math.random()*TWO,d=Math.random()*ball.r*1.1;dots.push({x:Math.cos(an)*d,y:Math.sin(an)*d,r:ball.r*(.12+Math.random()*.3)})}
+    marks.push({el:t,dx:Math.max(10,Math.min(rc.width-10,ball.x-rc.left)),dy:Math.max(8,Math.min(rc.height-8,ball.y-rc.top)),dots:dots,age:0,text:name.trim()?"Попал в "+name.trim().slice(0,24)+"!":"Попал!"});
+    if(marks.length>8)marks.shift();
+    if(t.animate)t.animate([{transform:"translateX(0)"},{transform:"translateX(-7px)"},{transform:"translateX(6px)"},{transform:"translateX(-3px)"},{transform:"translateX(0)"}],{duration:350});
+    splat(ball.x,ball.y,ball.r);
+    return true;
+  }
+  function drawMarks(dt){
+    for(var i=marks.length-1;i>=0;i--){
+      var m=marks[i];m.age+=dt;
+      var rc=m.el.getBoundingClientRect();
+      if(m.age>5||m.el.isConnected===false||rc.width===0){marks.splice(i,1);continue}
+      var x=rc.left+m.dx,y=rc.top+m.dy,slide=Math.max(0,m.age-1.5)*6,k;
+      cx.globalAlpha=Math.min(1,(5-m.age)/1.5);cx.fillStyle="#fff";
+      for(k=0;k<m.dots.length;k++){
+        var q=m.dots[k];cx.beginPath();cx.arc(x+q.x,y+q.y+slide*(q.r/8),q.r,0,TWO);cx.fill();
+      }
+      if(m.age<1.6){
+        cx.font="700 15px system-ui,sans-serif";cx.textAlign="center";cx.lineWidth=4;cx.strokeStyle="rgba(10,30,60,.85)";
+        var tx=Math.max(90,Math.min(W-90,x)),ty=Math.max(20,y-30-m.age*14);
+        cx.strokeText(m.text,tx,ty);cx.fillText(m.text,tx,ty);
+      }
+    }
+    cx.globalAlpha=1;
+  }
+  function drawBalls(dt,l){
+    var i,q;
+    if(ball&&ball.free){
+      var px=ball.x,py=ball.y;
+      ball.vy+=1400*dt;ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;
+      if(hitTest(px,py))ball=null;
+    }
+    if(ball&&ball.free){
+      var hit=ball.vy>0?snowAt(ball.x,ball.y+ball.r,l):null,floor=H-topAt(ball.x,l)-ball.r*.5;
+      if(hit&&hit!=="ground"){dent(hit.p,colAt(hit,ball.x),ball.r*.02);splat(ball.x,hit.y-4,ball.r);ball=null}
+      else if(ball.y>=floor){
+        if(l.s>.05)dent(pile,Math.round(ball.x/STEP),ball.r*.012);else rings.push({x:ball.x,r:ball.r,a:1});
+        splat(ball.x,floor,ball.r);ball=null;
+      }else if(ball.x<ball.r||ball.x>W-ball.r){splat(ball.x,ball.y,ball.r);ball=null}
+    }
+    cx.fillStyle="#fff";
+    if(ball){
+      cx.strokeStyle="rgba(140,180,230,.9)";cx.lineWidth=1.5;
+      cx.beginPath();cx.arc(ball.x,ball.y,ball.r,0,TWO);cx.fill();cx.stroke();
+    }
+    for(i=bits.length-1;i>=0;i--){
+      q=bits[i];q.vy+=900*dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.a-=1.4*dt;
+      if(q.a<=0){bits.splice(i,1);continue}
+      cx.globalAlpha=q.a;cx.beginPath();cx.arc(q.x,q.y,q.r,0,TWO);cx.fill();
+    }
+    cx.globalAlpha=1;
+  }
+  function bindMouse(){
+    if(mouseOn)return;mouseOn=true;
+    var eat=false;
+    document.addEventListener("mousedown",function(e){
+      if(e.button!==0||!cur||!cv||!pc()||inProfile()||(ball&&!ball.free))return;
+      var t=e.target;
+      if(t&&t.closest&&t.closest('button,input,textarea,select,a,label,[onclick],[contenteditable],[role=button]'))return;
+      var l=levels();
+      if(!snowAt(e.clientX,e.clientY,l))return;
+      e.preventDefault();e.stopPropagation();
+      ball={x:e.clientX,y:e.clientY,r:7,vx:0,vy:0,free:false};
+      trail=[{x:ball.x,y:ball.y,t:performance.now()}];
+      roll(e.clientX,e.clientY,l);
+    },true);
+    document.addEventListener("mousemove",function(e){
+      mx=e.clientX;my=e.clientY;
+      if(!ball||ball.free)return;
+      trail.push({x:mx,y:my,t:performance.now()});
+      if(trail.length>6)trail.shift();
+      roll(mx,my,levels());
+    },true);
+    function release(e){
+      if(!ball||ball.free)return;
+      var a=trail[0],t=((e?performance.now():a.t)-a.t)/1000,k=t>0&&t<.25?1/t:0;
+      var z=trail[trail.length-1];
+      ball.vx=Math.max(-1600,Math.min(1600,(z.x-a.x)*k));
+      ball.vy=Math.max(-1600,Math.min(1600,(z.y-a.y)*k));
+      ball.free=true;
+      var u=targetAt(ball.x,ball.y,ball.r*.5),slow=Math.hypot(ball.vx,ball.vy)<500;
+      ball.skip=u&&!slow&&!u.closest('.av,#list > .it')?u:null;
+      if(u&&!ball.skip&&hitTest(ball.x,ball.y))ball=null;
+      eat=true;setTimeout(function(){eat=false},0);
+    }
+    document.addEventListener("mouseup",release,true);
+    window.addEventListener("blur",function(){release()});
+    /* телефон: комок берётся только после короткого удержания, обычная прокрутка не трогается */
+    var tid=null,wait=0,sx=0,sy=0,grab=false,dryTouch=false,LIFT=34;
+    var BUSY='button,input,textarea,select,a,label,[onclick],[contenteditable],[role=button]';
+    function finger(e){var l=e.changedTouches,i;for(i=0;i<l.length;i++)if(l[i].identifier===tid)return l[i];return null}
+    function drop(){clearTimeout(wait);wait=0;tid=null;grab=false;dryTouch=false}
+    document.addEventListener("touchstart",function(e){
+      if(e.touches.length>1){clearTimeout(wait);wait=0;return}
+      drop();
+      if(!cur||!cur.pile||!cv||inProfile())return;
+      var t=e.changedTouches[0],el=e.target;
+      if(el&&el.closest&&el.closest(BUSY))return;
+      tid=t.identifier;sx=mx=t.clientX;sy=my=t.clientY;
+      if(tool){dryTouch=sy>=H-waterH(levels())-110;return}
+      if((ball&&!ball.free)||!snowAt(sx,sy,levels()))return;
+      wait=setTimeout(function(){
+        wait=0;
+        var l=levels();
+        if(!cur||inProfile()||!snowAt(sx,sy,l))return;
+        grab=true;
+        ball={x:sx,y:sy-LIFT,r:7,vx:0,vy:0,free:false};
+        trail=[{x:sx,y:sy-LIFT,t:performance.now()}];
+        roll(sx,sy-LIFT,l);
+        try{navigator.vibrate&&navigator.vibrate(15)}catch(x){}
+      },220);
+    },{capture:true,passive:true});
+    document.addEventListener("touchmove",function(e){
+      var t=finger(e);if(!t)return;
+      mx=t.clientX;my=t.clientY;
+      if(wait&&Math.hypot(mx-sx,my-sy)>8){clearTimeout(wait);wait=0} /* это прокрутка */
+      if(!grab&&!dryTouch)return;
+      if(e.cancelable)e.preventDefault();
+      e.stopPropagation();
+      if(grab&&ball&&!ball.free){
+        trail.push({x:mx,y:my-LIFT,t:performance.now()});
+        if(trail.length>6)trail.shift();
+        roll(mx,my-LIFT,levels());
+      }
+    },{capture:true,passive:false});
+    function touchEnd(e){
+      if(!finger(e))return;
+      if(grab){
+        if(e.cancelable)e.preventDefault();
+        release(e.type==="touchcancel"?null:{timeStamp:performance.now()});
+      }
+      drop();my=-99;
+    }
+    document.addEventListener("touchend",touchEnd,{capture:true,passive:false});
+    document.addEventListener("touchcancel",touchEnd,{capture:true,passive:false});
+    document.addEventListener("selectstart",function(e){if(wait||grab)e.preventDefault()},true); /* без выделения текста */
+    document.addEventListener("contextmenu",function(e){if(grab){e.preventDefault();e.stopPropagation()}},true);
+    document.addEventListener("click",function(e){if(eat){eat=false;e.preventDefault();e.stopPropagation()}},true);
+  }
   function get(k){try{return typeof LS!=="undefined"?LS.g(k):localStorage.getItem(k)}catch(e){return null}}
   function num(k,d,mn,mx){var n=parseInt(get(k),10);if(!isFinite(n))n=d;return Math.max(mn,Math.min(mx,n))}
   function phone(){try{return !!(window.matchMedia&&matchMedia("(max-width:768px)").matches)}catch(e){return false}}
-  function cfg(){return {on:get("snow")==="1"&&get("nm")!=="1",n:phone()?num("snm",40,0,150):num("snp",100,0,300),sp:num("sns",4,1,10),sz:num("snz",5,1,10)}}
+  function cfg(){return {on:get("snow")==="1"&&get("nm")!=="1",n:phone()?num("snm",40,0,150):num("snp",100,0,300),sp:num("sns",4,1,10),sz:num("snz",5,1,10),pile:get("nvny_pile")==="1"}}
   function mk(top){return {x:Math.random()*W,y:top?-10-Math.random()*40:Math.random()*H,rr:Math.random(),rv:Math.random(),ph:Math.random()*TWO,ps:.5+Math.random()*1.2,am:8+Math.random()*18,a:.45+Math.random()*.5,rot:Math.random()*TWO}}
   function size(){
     var de=document.documentElement;
@@ -23251,6 +23700,7 @@ window.viewAvatar=function(uid,skip){
     cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
     cx.setTransform(dpr,0,0,dpr,0,0);
     for(var i=0;i<fl.length;i++){if(fl[i].x>W)fl[i].x=Math.random()*W;if(fl[i].y>H)fl[i].y=Math.random()*H}
+      resetPile();
   }
   function ensure(){
     if(cv&&cv.isConnected)return true;
@@ -23266,13 +23716,15 @@ window.viewAvatar=function(uid,skip){
   function stop(){
     if(raf){cancelAnimationFrame(raf);raf=0}
     if(cv&&cv.parentNode)cv.parentNode.removeChild(cv);
-    cv=null;cx=null;fl=[];last=0;
+    cv=null;cx=null;fl=[];last=0;clock=0;rings=[];ledges=[];ball=null;bits=[];marks=[];scan=0;dry=0;steam=[];removeTool();
   }
   function frame(t){
     raf=0;
     if(!cv||!cx||!cur)return;
     var dt=last?Math.min(.05,(t-last)/1000):.016;last=t;
-    var c=cur,n=c.n,i,k,f,r,an,dx,dy,
+    clock+=dt;
+    if(clock>=GROW+MELT+HOLD+DRAIN){clock=0;dry=0;rings=[];ledges=[];scan=0;resetPile()}
+    var lv=cur.pile?levels():{s:0,w:0,grow:false},c=cur,n=c.n,i,k,f,r,an,dx,dy,
         light=document.documentElement.getAttribute("data-theme")==="light",
         sk=.35+c.sp*.2,zk=.5+c.sz*.18,wind=Math.sin(t/4000)*6,
         col="rgb("+(light?"110,150,230":"255,255,255")+")";
@@ -23286,7 +23738,13 @@ window.viewAvatar=function(uid,skip){
       f.ph+=dt*f.ps;f.rot+=dt*.6;
       f.x+=(Math.sin(f.ph)*f.am+wind)*dt;
       f.y+=(14+f.rv*40)*sk*(.7+f.rr*.6)*1.4*dt;
-      if(f.y>H+r+4){f.y=-r-4;f.x=Math.random()*W}
+      for(k=0;lv.grow&&k<ledges.length;k++){
+        var L=ledges[k];
+        if(f.x<L.x0||f.x>L.x1||f.rr>.5)continue;
+        var ly=L.y-ledgeH(L,colAt(L,f.x),lv);
+        if(f.y>=ly&&f.y<ly+5){dent(L.p,colAt(L,f.x),.02);f.y=-r-4;f.x=Math.random()*W}
+      }
+      if(f.y>H-topAt(f.x,lv)){land(f.x,lv);f.y=-r-4;f.x=Math.random()*W}
       if(f.x<-10)f.x=W+10;else if(f.x>W+10)f.x=-10;
       cx.globalAlpha=f.a;
       if(r>2.8){
@@ -23298,13 +23756,22 @@ window.viewAvatar=function(uid,skip){
       }
     }
     cx.globalAlpha=1;
+    if(!c.pile){clock=0;dry=0;rings=[];ledges=[];ball=null;bits=[];steam=[];marks=[];removeTool()}
+    ground(t,dt,lv,light);
+    if(c.pile&&t-scan>300){scan=t;scanLedges()}
+    drawLedges(lv,light);
+    drawBalls(dt,lv);
+    dryer(t,dt,lv);
+    drawMarks(dt);
     raf=requestAnimationFrame(frame);
   }
   function apply(){
     var c=cfg();
     if(!c.on||c.n<=0){cur=null;stop();return}
     cur=c;
+    if(document.body)document.body.classList.toggle("nv-pile",c.pile);
     if(!ensure())return;
+    bindMouse();
     if(!raf){last=0;raf=requestAnimationFrame(frame)}
   }
   window.nvSnowApply=apply;
@@ -24143,7 +24610,7 @@ html body #nvLangBtn{display:none!important}
 </style>
 <script id="nv-devices-js">
 (function(){
-  var TZ={"Europe/Kyiv":"Украина","Europe/Kiev":"Украина","Europe/Moscow":"Россия","Europe/Minsk":"Беларусь","Asia/Almaty":"Казахстан","Europe/Warsaw":"Польша","Europe/Berlin":"Германия","Europe/London":"Великобритания","Europe/Istanbul":"Турция","America/New_York":"США"};
+  var TZ={"Europe/Kyiv":"Украина","Europe/Kiev":"Украина","Europe/Moscow":"Россия","Europe/Minsk":"Беларусь","Asia/Almaty":"Казахстан","Europe/Warsaw":"Польша","Europe/Berlin":"Германия","Europe/London":"Великобритания","Europe/Istanbul":"Турция","America/New_York":"США","America/Chicago":"США","America/Denver":"США","America/Los_Angeles":"США","Europe/Chisinau":"Молдова","Europe/Vilnius":"Литва","Europe/Riga":"Латвия","Europe/Tallinn":"Эстония","Europe/Prague":"Чехия","Europe/Paris":"Франция","Europe/Madrid":"Испания","Europe/Rome":"Италия","Asia/Tbilisi":"Грузия","Asia/Yerevan":"Армения","Asia/Baku":"Азербайджан","Asia/Tashkent":"Узбекистан","Asia/Bishkek":"Кыргызстан","Asia/Yekaterinburg":"Россия","Asia/Novosibirsk":"Россия","Asia/Jerusalem":"Израиль","Asia/Dubai":"ОАЭ"};
   /* страна оценивается по часовому поясу браузера; если пояс неизвестен, страну не показываем */
   window.nvCountry=function(){try{return TZ[Intl.DateTimeFormat().resolvedOptions().timeZone]||""}catch(e){return ""}};
   window.nvLoginMsg=function(device){
@@ -24214,7 +24681,7 @@ html body #nvLangBtn{display:none!important}
     var html='<div class="nvdv" style="width:min(420px,94vw);margin:0 auto;color:#f2f2f7;text-align:left;font:15px/1.35 system-ui,-apple-system,sans-serif;padding:8px 4px 20px">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">'+
         '<button type="button" data-a="back" style="width:40px;height:40px;border-radius:50%;border:0;background:rgba(120,120,128,.28);color:#fff;font-size:18px;cursor:pointer">←</button>'+
-        '<b style="font-size:18px">Устройства</b>'+
+        '<b style="font-size:18px">Сессии</b>'+
         '<button type="button" data-a="x" style="width:40px;height:40px;border-radius:50%;border:0;background:rgba(120,120,128,.28);color:#fff;font-size:18px;cursor:pointer">✕</button>'+
       '</div>'+
       '<div style="background:#1c1c1e;border-radius:22px;padding:22px 18px;text-align:center;margin-bottom:16px">'+
@@ -24224,6 +24691,7 @@ html body #nvLangBtn{display:none!important}
           '<span style="width:8px;height:8px;border-radius:50%;background:#30d158;display:inline-block"></span>'+
           'Это устройство'+(curCo?' · '+esc(curCo):'')+
         '</div>'+
+        '<div style="font-size:15px;margin-top:8px">Телефон: '+esc((ME&&ME.phone)||"не указан")+'</div>'+
         '<div style="font-size:12px;color:#8e8e93;margin-top:8px">Вход: '+esc(fmt(cur.c))+'</div>'+
       '</div>'+
       (others.length
@@ -28376,7 +28844,8 @@ var F=window.nvPageFns;if(!F||typeof LS==="undefined")return;
 var OPT=[["btn","Морозная обводка и снег на кнопках",".bq button,.ov .pd button.p,.nvsd-body button.p,.nvsd-it","nvny-g"],
 ["av","Гирлянда вокруг аватара","#nvtAv,.av.big,.pav,#list .av,#top .av","nvny-av"],
 ["list","Праздничный контур чатов и каналов","#list > .it","nvny-g"],
-["bar","Снег на нижней панели","#mnav,#nvnav","nvny-g"]];
+["bar","Снег на нижней панели","#mnav,#nvnav","nvny-g"],
+["pile","Сугробы, снежки и фен (нужны снежинки)","nv-none","nvny-g"]];
 function on(k){return LS.g("nvny_"+k)==="1"}
 function apply(){OPT.forEach(function(o){var v=on(o[0]);document.querySelectorAll(o[2]).forEach(function(e){
  if(v){if(!e.classList.contains(o[3])){if(getComputedStyle(e).position==="static")e.style.position="relative";e.classList.add(o[3])}}
@@ -28391,6 +28860,7 @@ document.addEventListener("change",function(e){var k=e.target.dataset&&e.target.
  var box=e.target.closest(".nvny-box");
  if(k==="all")box.querySelectorAll("input").forEach(function(i){i.checked=v==="1"});
  else box.querySelector('[data-ny="all"]').checked=OPT.every(function(o){return on(o[0])});
+  if(window.nvSnowApply)window.nvSnowApply();
  apply()},true);
 apply();
 })();
@@ -32347,22 +32817,63 @@ html body .nvpr-bg{z-index:2000200!important}
 <script id="nv-fps">
 (function(){
   var KEY='nv_fps';
-  var D={on:false,text:'FPS: {fps}',size:14,pos:'tr',color:'#00ff9c',bg:'rgba(0,0,0,.55)',anim:'none',ms:500};
+  var D={on:false,text:'FPS: {fps}',size:14,pos:'tr',color:'#00ff9c',bg:'rgba(0,0,0,.55)',anim:'none',ms:500,dur:1.2,xy:null};
   var S=JSON.parse(JSON.stringify(D));
   try{var s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)for(var k in s)if(k in D)S[k]=s[k]}catch(e){}
   function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 
   var css=document.createElement('style');
   css.textContent='@keyframes nvFpsPulse{50%{opacity:.3}}@keyframes nvFpsGlow{50%{text-shadow:0 0 12px currentColor}}@keyframes nvFpsBob{50%{transform:translateY(-4px)}}'
-    +'#nv-fps-box.pulse{animation:nvFpsPulse 1s ease-in-out infinite}#nv-fps-box.glow{animation:nvFpsGlow 1.2s ease-in-out infinite}#nv-fps-box.bob{animation:nvFpsBob 1.4s ease-in-out infinite}';
+    +'#nv-fps-box.pulse{animation:nvFpsPulse 1s ease-in-out infinite}#nv-fps-box.glow{animation:nvFpsGlow 1.2s ease-in-out infinite}#nv-fps-box.bob{animation:nvFpsBob 1.4s ease-in-out infinite}'
+    +'@keyframes nvFpsRain{to{filter:hue-rotate(360deg)}}@keyframes nvFpsShake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}@keyframes nvFpsZoom{50%{transform:scale(1.18)}}@keyframes nvFpsSpin{to{transform:rotateX(360deg)}}'
+    +'#nv-fps-box.rain{animation:nvFpsRain 1.2s linear infinite}#nv-fps-box.shake{animation:nvFpsShake .5s linear infinite}#nv-fps-box.zoom{animation:nvFpsZoom 1.2s ease-in-out infinite}#nv-fps-box.spin{animation:nvFpsSpin 2s linear infinite}@keyframes nvFpsP_beat{14%,42%{transform:scale(1.25)}28%,70%{transform:scale(1)}}#nv-fps-box.beat{animation:nvFpsP_beat 1.2s ease-in-out infinite}@keyframes nvFpsP_swing{0%,100%{transform:rotate(-10deg)}50%{transform:rotate(10deg)}}#nv-fps-box.swing{animation:nvFpsP_swing 1.2s ease-in-out infinite}@keyframes nvFpsP_flip{to{transform:rotateY(360deg)}}#nv-fps-box.flip{animation:nvFpsP_flip 1.6s linear infinite}@keyframes nvFpsP_jelly{30%{transform:scale(1.25,.75)}50%{transform:scale(.8,1.2)}70%{transform:scale(1.1,.9)}}#nv-fps-box.jelly{animation:nvFpsP_jelly 1.2s ease-in-out infinite}@keyframes nvFpsP_float{25%{transform:translate(4px,-4px)}50%{transform:translate(0,-7px)}75%{transform:translate(-4px,-4px)}}#nv-fps-box.float{animation:nvFpsP_float 2.4s ease-in-out infinite}@keyframes nvFpsP_neon{0%,100%{box-shadow:0 0 2px currentColor}50%{box-shadow:0 0 14px currentColor}}#nv-fps-box.neon{animation:nvFpsP_neon 1.4s ease-in-out infinite}@keyframes nvFpsP_blink{0%,49%{opacity:1}50%,100%{opacity:.15}}#nv-fps-box.blink{animation:nvFpsP_blink 1s step-end infinite}@keyframes nvFpsP_wave{25%{transform:skewX(-14deg)}75%{transform:skewX(14deg)}}#nv-fps-box.wave{animation:nvFpsP_wave 1.2s ease-in-out infinite}#nvhud .f{display:none!important}';
+  css.textContent=css.textContent.replace(/#nv-fps-box\.(\w+)\{/g,'#nv-fps-box.$1,.nvfps-demo.$1{');
   document.head.appendChild(css);
 
   var box=document.createElement('div');box.id='nv-fps-box';document.body.appendChild(box);
   var POS={tl:'top:8px;left:8px',tr:'top:8px;right:8px',bl:'bottom:8px;left:8px',br:'bottom:8px;right:8px'};
   function apply(){
-    box.style.cssText='position:fixed;z-index:2147483000;pointer-events:none;padding:4px 8px;border-radius:8px;white-space:pre;user-select:none;font:600 '+S.size+'px/1.2 ui-monospace,Menlo,Consolas,monospace;color:'+S.color+';background:'+S.bg+';display:'+(S.on?'block':'none')+';'+(POS[S.pos]||POS.tr);
+    box.style.cssText='position:fixed;z-index:2147483000;pointer-events:auto;cursor:grab;touch-action:none;-webkit-touch-callout:none;padding:4px 8px;border-radius:8px;white-space:pre;user-select:none;font:600 '+S.size+'px/1.2 ui-monospace,Menlo,Consolas,monospace;color:'+S.color+';background:'+S.bg+';display:'+(shown()?'block':'none')+';'+(POS[S.pos]||POS.tr);
     box.className=(S.anim==='none')?'':S.anim;
+    if(S.anim!=='none')box.style.animationDuration=S.dur+'s';
+    place();
   }
+  function hudOn(){try{return LS.g('nvfps')==='1'}catch(e){return false}}
+  function shown(){return S.on||hudOn()}
+  box.title='Настроить FPS';
+  box.onclick=function(e){e.stopPropagation();if(Date.now()<skip)return;open()};
+  var drag=null,skip=0;
+  function room(){return {x:Math.max(0,innerWidth-box.offsetWidth),y:Math.max(0,innerHeight-box.offsetHeight)}}
+  function lim(v,m){return Math.min(Math.max(v,0),m)}
+  function move(x,y){box.style.right='auto';box.style.bottom='auto';box.style.left=x+'px';box.style.top=y+'px'}
+  function place(){if(!S.xy||drag)return;var m=room();move(S.xy[0]*m.x,S.xy[1]*m.y)}
+  function glide(){
+    var d=drag;if(!d)return;
+    d.x+=(d.tx-d.x)*.25;d.y+=(d.ty-d.y)*.25;move(d.x,d.y);
+    if(d.up&&Math.abs(d.tx-d.x)<.5&&Math.abs(d.ty-d.y)<.5){
+      var m=room();move(d.tx,d.ty);S.xy=[m.x?d.tx/m.x:0,m.y?d.ty/m.y:0];drag=null;save();return;
+    }
+    requestAnimationFrame(glide);
+  }
+  box.addEventListener('pointerdown',function(e){
+    if(e.button>0)return;e.preventDefault();e.stopPropagation();
+    var q=box.getBoundingClientRect();
+    drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,dx:e.clientX-q.left,dy:e.clientY-q.top,x:q.left,y:q.top,tx:q.left,ty:q.top,on:false,up:false};
+    try{box.setPointerCapture(e.pointerId)}catch(x){}
+  });
+  box.addEventListener('pointermove',function(e){
+    var d=drag;if(!d||d.up||e.pointerId!==d.id)return;
+    if(!d.on){if(Math.hypot(e.clientX-d.sx,e.clientY-d.sy)<6)return;d.on=true;box.style.cursor='grabbing';requestAnimationFrame(glide)}
+    var m=room();d.tx=lim(e.clientX-d.dx,m.x);d.ty=lim(e.clientY-d.dy,m.y);
+  });
+  function drop(e){
+    var d=drag;if(!d||e.pointerId!==d.id)return;
+    if(!d.on){drag=null;return}
+    d.up=true;skip=Date.now()+400;box.style.cursor='grab';
+  }
+  box.addEventListener('pointerup',drop);box.addEventListener('pointercancel',drop);
+  window.addEventListener('resize',place);
+  var was=shown();setInterval(function(){if(shown()!==was){was=shown();apply();render()}},500);
 
   var frames=0,last=0,fps=0;
   function render(){box.textContent=S.text.split('{fps}').join(fps)}
@@ -32374,44 +32885,143 @@ html body .nvpr-bg{z-index:2000200!important}
   }
 
   var P=null,F={};
+  /* свои анимации: хранятся в браузере, кадры задаются ползунками */
+  var AKEY='nv_fps_anims',A=[],ucss=document.createElement('style');document.head.appendChild(ucss);
+  try{A=(JSON.parse(localStorage.getItem(AKEY)||'[]')||[]).filter(function(a){return a&&/^u_\w+$/.test(a.id)})}catch(e){A=[]}
+  var PARTS=[['x','Сдвиг вбок',-60,60,0],['y','Сдвиг вверх / вниз',-60,60,0],['s','Масштаб, %',30,200,100],['r','Поворот, градусы',-180,180,0],['o','Видимость, %',0,100,100],['h','Смена цвета',0,360,0]];
+  function userKf(n,a){
+    var v=function(k){var p=PARTS.filter(function(q){return q[0]===k})[0];return isFinite(+a[k])&&a[k]!=null?+a[k]:p[4]};
+    var mid='translate('+v('x')+'px,'+v('y')+'px) scale('+v('s')/100+') rotate('+(a.loop?180:v('r'))+'deg)';
+    return '@keyframes '+n+'{0%{transform:translate(0,0) scale(1) rotate(0deg);opacity:1;filter:hue-rotate(0deg)}50%{transform:'+mid+';opacity:'+v('o')/100+';filter:hue-rotate('+v('h')+'deg)}100%{transform:translate(0,0) scale(1) rotate('+(a.loop?360:0)+'deg);opacity:1;filter:hue-rotate(0deg)}}'}
+  function paintCss(){ucss.textContent=A.map(function(a){return userKf('nvFps_'+a.id,a)+'#nv-fps-box.'+a.id+',.nvfps-demo.'+a.id+'{animation:nvFps_'+a.id+' 1.2s ease-in-out infinite}'}).join('')}
+  function saveA(){try{localStorage.setItem(AKEY,JSON.stringify(A))}catch(e){}paintCss()}
+  paintCss();
+  function options(){
+    [].slice.call(F.anim.querySelectorAll('[data-u]')).forEach(function(o){o.remove()});
+    A.forEach(function(a){var o=el('option','',{value:a.id,textContent:'★ '+a.name});o.setAttribute('data-u','1');F.anim.appendChild(o)})}
+  function editor(){
+    var wrap=el('div','display:grid;gap:10px'),btns=el('div','display:flex;gap:8px');
+    var BT='font:600 13px system-ui,sans-serif;padding:9px 12px;border-radius:10px;border:0;background:#3a3a3c;color:#f2f2f7;flex:1;cursor:pointer';
+    var add=el('button',BT,{type:'button',textContent:'＋ Своя анимация'}),edit=el('button',BT,{type:'button',textContent:'Изменить мою'});
+    var box2=el('div','display:none;gap:10px;background:#2c2c2e66;border-radius:12px;padding:12px');
+    var stage=el('div','height:120px;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#000;border-radius:10px');
+    var demo=el('span','font:600 18px ui-monospace,monospace;padding:4px 8px',{textContent:'FPS: 60'}),pcss=el('style','');
+    stage.appendChild(demo);box2.appendChild(pcss);box2.appendChild(stage);
+    var name=el('input',FIELD,{type:'text',maxLength:24});box2.appendChild(row('Название',name));
+    var inp={},cur=null;
+    PARTS.forEach(function(q){inp[q[0]]=el('input','width:100%',{type:'range',min:q[2],max:q[3]});box2.appendChild(row(q[1],inp[q[0]]))});
+    var loop=el('input','margin:0 8px 0 0',{type:'checkbox'}),ll=el('label','font:13px system-ui,sans-serif;display:flex;align-items:center');
+    ll.appendChild(loop);ll.appendChild(el('span','',{textContent:'Крутить по кругу'}));box2.appendChild(ll);
+    function read(){var a={};PARTS.forEach(function(q){a[q[0]]=+inp[q[0]].value});a.loop=loop.checked;return a}
+    function preview(){pcss.textContent=userKf('nvFpsDemo',read());demo.style.color=F.color.value;demo.style.animation='nvFpsDemo '+S.dur+'s ease-in-out infinite'}
+    function show(a){
+      cur=a;var v=a||{y:-10,s:120};
+      PARTS.forEach(function(q){inp[q[0]].value=v[q[0]]!=null?v[q[0]]:q[4]});
+      loop.checked=!!v.loop;name.value=a?a.name:'Моя анимация '+(A.length+1);
+      del.style.display=a?'':'none';box2.style.display='grid';preview()}
+    var bar=el('div','display:flex;gap:8px');
+    var del=el('button',BT+';color:#ff6b6b',{type:'button',textContent:'Удалить'}),no=el('button',BT,{type:'button',textContent:'Отмена'}),ok=el('button',BT+';background:#2a7fff;color:#fff',{type:'button',textContent:'Сохранить'});
+    bar.appendChild(del);bar.appendChild(no);bar.appendChild(ok);box2.appendChild(bar);
+    Object.keys(inp).forEach(function(k){inp[k].addEventListener('input',preview)});loop.addEventListener('change',preview);
+    function mine(){return A.filter(function(a){return a.id===F.anim.value})[0]}
+    function upd(){edit.style.display=mine()?'':'none';if(F.gallery)F.gallery()}
+    function done(id){box2.style.display='none';options();F.anim.value=id;sync();upd()}
+    add.onclick=function(){if(A.length>=20){box2.style.display='none';add.textContent='Не больше 20 анимаций';return}show(null)};
+    edit.onclick=function(){var a=mine();if(a)show(a)};
+    no.onclick=function(){box2.style.display='none'};
+    ok.onclick=function(){
+      var a=read();a.id=cur?cur.id:'u_'+Date.now().toString(36);a.name=name.value.trim()||'Моя анимация';
+      if(cur)A[A.indexOf(cur)]=a;else A.push(a);saveA();done(a.id)};
+    del.onclick=function(){A.splice(A.indexOf(cur),1);saveA();add.textContent='＋ Своя анимация';done('none')};
+    F.anim.addEventListener('change',upd);
+    btns.appendChild(add);btns.appendChild(edit);wrap.appendChild(btns);wrap.appendChild(box2);
+    F.refresh=function(){box2.style.display='none';upd()};
+    return wrap}
   function el(tag,css,props){var e=document.createElement(tag);if(css)e.style.cssText=css;if(props)for(var k in props)e[k]=props[k];return e}
-  var FIELD='font:inherit;padding:7px;border-radius:9px;border:1px solid #9995;background:#fff;color:#111;width:100%;box-sizing:border-box';
-  function row(label,ctrl){var w=el('label','display:grid;gap:4px;font:13px system-ui,sans-serif;color:#111');w.appendChild(el('span','',{textContent:label}));w.appendChild(ctrl);return w}
+  var FIELD='font:inherit;padding:7px;border-radius:9px;border:1px solid rgba(255,255,255,.12);background:#2c2c2e;color:#f2f2f7;width:100%;box-sizing:border-box';
+  function row(label,ctrl){var w=el('label','display:grid;gap:4px;font:13px system-ui,sans-serif;color:#f2f2f7');w.appendChild(el('span','',{textContent:label}));w.appendChild(ctrl);return w}
   function sel(list){var s=el('select',FIELD);list.forEach(function(p){s.appendChild(el('option','',{value:p[0],textContent:p[1]}))});return s}
-  function fill(){F.on.checked=S.on;F.text.value=S.text;F.size.value=S.size;F.color.value=S.color;F.bg.value=S.bg;F.pos.value=S.pos;F.anim.value=S.anim}
-  function sync(){S.on=F.on.checked;S.text=F.text.value||D.text;S.size=+F.size.value;S.color=F.color.value;S.bg=F.bg.value;S.pos=F.pos.value;S.anim=F.anim.value;save();apply();render()}
-  function close(){if(P)P.style.display='none'}
+  function fill(){F.on.checked=shown();F.dur.value=4.2-S.dur;F.text.value=S.text;F.size.value=S.size;F.color.value=S.color;F.bg.value=S.bg;F.pos.value=S.pos;F.anim.value=S.anim;F.ms.value=1100-S.ms;if(F.refresh)F.refresh()}
+  function sync(){S.on=F.on.checked;try{LS.s('nvfps',S.on?'1':'0')}catch(e){}S.dur=Math.round((4.2-F.dur.value)*10)/10;F.ms.value=F.ms.value;S.ms=1100-F.ms.value;S.text=F.text.value||D.text;S.size=+F.size.value;S.color=F.color.value;S.bg=F.bg.value;if(S.pos!==F.pos.value)S.xy=null;S.pos=F.pos.value;S.anim=F.anim.value;save();apply();render()}
+  /* плавное открытие и закрытие: окно вырастает из счётчика и уезжает обратно в него */
+  var closing=null;
+  function still(){try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}}
+  function fromBox(){
+    var card=P.firstChild,c=card.getBoundingClientRect(),q=box.getBoundingClientRect();
+    if(!q.width)return 'translateY(16px) scale(.92)';
+    return 'translate('+(q.left+q.width/2-c.left-c.width/2)+'px,'+(q.top+q.height/2-c.top-c.height/2)+'px) scale(.15)';
+  }
+  function close(){
+    if(!P||P.style.display!=='flex'||closing)return;
+    if(still()||!P.animate){P.style.display='none';return}
+    var fade=P.animate([{opacity:1},{opacity:0}],{duration:260,easing:'ease-in',fill:'forwards'});
+    var move=P.firstChild.animate([{transform:'none'},{transform:fromBox()}],{duration:260,easing:'cubic-bezier(.4,0,1,1)',fill:'forwards'});
+    closing=[fade,move];
+    fade.onfinish=function(){P.style.display='none';stop()};
+  }
+  function stop(){if(closing){closing.forEach(function(a){a.cancel()});closing=null}}
   function build(){
     P=el('div','display:none;position:fixed;inset:0;z-index:2147483001;background:#0006;align-items:center;justify-content:center;font-family:system-ui,sans-serif');
-    var card=el('div','background:#fff;color:#111;border-radius:16px;padding:18px;width:min(92vw,340px);display:grid;gap:10px;box-shadow:0 10px 40px #0008;box-sizing:border-box');
+    var card=el('div','background:#1c1c1e;color:#f2f2f7;border:1px solid rgba(255,255,255,.1);color-scheme:dark;border-radius:16px;padding:18px;width:min(92vw,340px);max-height:90vh;overflow:auto;display:grid;gap:10px;box-shadow:0 10px 40px #0008;box-sizing:border-box');
     card.appendChild(el('b','font-size:16px',{textContent:'Счётчик FPS'}));
-    F.on=el('input','',{type:'checkbox'});
+    F.on=el('input','width:20px;height:20px;min-width:20px;flex:none;margin:0;accent-color:#2a7fff',{type:'checkbox'});
     F.text=el('input',FIELD,{type:'text'});
     F.size=el('input','width:100%',{type:'range',min:8,max:40});
     F.color=el('input','height:36px;width:100%',{type:'color'});
     F.bg=sel([['rgba(0,0,0,.55)','Тёмный'],['rgba(255,255,255,.85)','Светлый'],['transparent','Без фона']]);
     F.pos=sel([['tl','Верх слева'],['tr','Верх справа'],['bl','Низ слева'],['br','Низ справа']]);
-    F.anim=sel([['none','Без анимации'],['pulse','Мигание'],['glow','Свечение'],['bob','Покачивание']]);
-    var ol=el('label','display:flex;gap:8px;align-items:center;font:13px system-ui,sans-serif;color:#111');
+    F.anim=sel([['none','Без анимации'],['pulse','Мигание'],['glow','Свечение'],['bob','Покачивание'],['rain','Радуга'],['shake','Тряска'],['zoom','Пульсация'],['spin','Вращение'],['beat','Сердцебиение'],['swing','Качели'],['flip','Переворот'],['jelly','Желе'],['float','Парение'],['neon','Неон'],['blink','Маячок'],['wave','Волна']]);
+    F.ms=el('input','width:100%',{type:'range',min:100,max:1000,step:50});
+    F.dur=el('input','width:100%',{type:'range',min:0.2,max:4,step:0.1});
+    var ol=el('label','display:flex;gap:10px;align-items:center;justify-content:flex-start;font:13px system-ui,sans-serif;color:#f2f2f7');
     ol.appendChild(F.on);ol.appendChild(el('span','',{textContent:'Показывать счётчик'}));
     card.appendChild(ol);
     card.appendChild(row('Текст (используй {fps})',F.text));
     card.appendChild(row('Размер',F.size));
-    card.appendChild(row('Цвет',F.color));
+    card.appendChild(row('Цвет (любой свой)',F.color));
+    var sw=el('div','display:flex;gap:8px;flex-wrap:wrap');
+    ['#00ff9c','#ffffff','#ff4d5e','#ffd60a','#2f8bff','#b45cff','#ff5fa2','#ff9f0a'].forEach(function(c){var x=el('button','width:28px;height:28px;border-radius:50%;border:1px solid #fff3;padding:0;cursor:pointer;background:'+c,{type:'button'});x.setAttribute('aria-label',c);x.onclick=function(){F.color.value=c;sync()};sw.appendChild(x)});
+    card.appendChild(sw);
+    card.appendChild(row('Скорость обновления (вправо — чаще)',F.ms));
+    card.appendChild(row('Скорость анимации (вправо — быстрее)',F.dur));
     card.appendChild(row('Фон',F.bg));
     card.appendChild(row('Положение',F.pos));
     card.appendChild(row('Анимация',F.anim));
+    options();
+    /* витрина готовых анимаций: каждая плитка сразу показывает, как она выглядит */
+    var gal=el('div','display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px');
+    F.gallery=function(){
+      gal.textContent='';
+      [].forEach.call(F.anim.options,function(o){
+        var on=o.value===F.anim.value,t=el('button','display:grid;gap:6px;justify-items:center;align-content:center;min-height:74px;padding:8px 4px;border-radius:12px;cursor:pointer;overflow:hidden;background:#000;color:#f2f2f7;border:2px solid '+(on?'#2a7fff':'#3a3a3c'),{type:'button'});
+        t.setAttribute('aria-pressed',on);
+        var d=el('span','display:inline-block;padding:2px 6px;border-radius:6px;font:700 14px ui-monospace,monospace;color:'+F.color.value,{textContent:'FPS',className:'nvfps-demo '+(o.value==='none'?'':o.value)});
+        t.appendChild(d);t.appendChild(el('span','font:11px system-ui,sans-serif;text-align:center',{textContent:o.textContent}));
+        t.onclick=function(){F.anim.value=o.value;if(!F.on.checked)F.on.checked=true;sync();F.gallery();F.anim.dispatchEvent(new Event('change'))};
+        gal.appendChild(t)})};
+    F.anim.parentNode.style.display='none';
+    card.insertBefore(el('span','font:13px system-ui,sans-serif',{textContent:'Готовые анимации'}),F.anim.parentNode);
+    card.insertBefore(gal,F.anim.parentNode);
+    card.appendChild(editor());
     var bar=el('div','display:flex;gap:8px;justify-content:flex-end;margin-top:4px');
-    var reset=el('button','font:inherit;padding:8px 12px;border-radius:10px;border:0;background:#eee;color:#333',{textContent:'Сбросить'});
+    var reset=el('button','font:inherit;padding:8px 12px;border-radius:10px;border:0;background:#3a3a3c;color:#f2f2f7',{textContent:'Сбросить'});
     var done=el('button','font:inherit;padding:8px 14px;border-radius:10px;border:0;background:#2a7fff;color:#fff;font-weight:600',{textContent:'Готово'});
     reset.onclick=function(){S=JSON.parse(JSON.stringify(D));save();fill();apply();render()};
     done.onclick=close;
     bar.appendChild(reset);bar.appendChild(done);card.appendChild(bar);
     P.appendChild(card);document.body.appendChild(P);
-    [F.on,F.text,F.size,F.color,F.bg,F.pos,F.anim].forEach(function(i){i.addEventListener('input',sync);i.addEventListener('change',sync)});
+    [F.on,F.text,F.size,F.color,F.bg,F.pos,F.anim,F.ms,F.dur].forEach(function(i){i.addEventListener('input',sync);i.addEventListener('change',sync)});
+    F.pos.addEventListener('change',function(){S.xy=null;save();apply()});
     P.onclick=function(e){if(e.target===P)close()};
   }
-  function open(){if(!P)build();fill();P.style.display='flex'}
+  function open(){
+    if(!P)build();
+    if(P.style.display==='flex'&&!closing)return;
+    stop();fill();P.style.display='flex';
+    if(still()||!P.animate)return;
+    P.animate([{opacity:0},{opacity:1}],{duration:320,easing:'ease-out'});
+    P.firstChild.animate([{transform:fromBox()},{transform:'none'}],{duration:420,easing:'cubic-bezier(.22,1,.36,1)'});
+  }
 
   document.addEventListener('keydown',function(e){
     if(e.ctrlKey&&e.shiftKey&&(e.key==='F'||e.key==='f')){e.preventDefault();if(P&&P.style.display==='flex')close();else open()}
@@ -33785,7 +34395,7 @@ html[data-nvmin] body:not(.wpimg-on) #top,html[data-nvmin] body:not(.wpimg-on) #
 </style>
 <style id="nv-no-snow-in-windows">
 /* Снег не показываем поверх открытых окон и карточек профиля (на главном экране он остаётся) */
-body:has(.ov) #nv-snow{display:none!important}
+body:not(.nv-pile):has(.ov) #nv-snow,body:has(.nvm-card) #nv-snow,body:has(.pd[data-prof]) #nv-snow,body:has(.ov .pbn) #nv-snow{display:none!important}
 </style>
 <style id="nv-pv-avatar">
 .pv-m .a{overflow:hidden;display:flex;align-items:center;justify-content:center}
@@ -37531,4 +38141,400 @@ html body .av.fr.rc{box-shadow:none!important;outline:none!important}
 /* Карточки входа и регистрации: полупрозрачные, фон и обои видны через них */
 html body #auth>div:not(#nvAuthWall),html body #auth .card{background:rgba(18,16,44,.34)!important;-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2)}
 </style>
+<script id="nv-priv-sessions">
+(function(){
+ var prev=window.openSettingsSec;if(typeof prev!=="function")return;
+ window.openSettingsSec=function(sec){var r=prev.apply(this,arguments);
+  if(sec==="priv"){var o=document.getElementById("ovs").lastElementChild,pd=o&&o.querySelector(".pd");
+   if(pd&&!pd.querySelector("#nvsessrow")){var d=document.createElement("div");d.className="set";d.id="nvsessrow";
+    d.innerHTML='<span>Сессии<br><small class="mu">Устройства, страна, номер телефона</small></span><button type="button">Открыть</button>';
+    d.querySelector("button").onclick=function(){window.nvOpenDevices()};
+    var h=pd.firstElementChild;if(h)h.after(d);else pd.appendChild(d)}}
+  return r};
+})();
+</script>
+<style id="nv-pf-full-css">
+.nv-fs-btn{display:none}
+@media(min-width:768px){
+ .nvm-list button[data-a=cz]{display:flex;align-items:center}
+ .nvm-list button[data-a=cz] .nv-fs-btn{order:2}
+ .nvm-list button[data-a=cz] b{order:3;margin-left:10px}
+ .nv-fs-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:auto;border-radius:9px;background:#5b5b60;color:#fff;cursor:pointer;animation:nvFsGlow 2s ease-in-out infinite;flex:none}
+ .nv-fs-btn:hover{background:#7a7a80}
+ html body .nvm.nvm.nv-full{padding:0!important}
+ html body .nvm.nvm.nv-full .nvm-card.nvm-card{width:100%!important;max-width:100%!important;height:100%!important;max-height:100%!important;border-radius:0!important;border:0!important;animation:none!important}
+ html body .nvm.nvm.nv-full .nvm-sc{flex:1;padding-left:max(0px,calc((100% - 720px)/2))!important;padding-right:max(0px,calc((100% - 720px)/2))!important}
+}
+@keyframes nvFsGlow{50%{box-shadow:0 0 18px rgba(200,200,210,.9)}}
+</style>
+<script id="nv-pf-full-js">
+(function(){
+ var EASE={duration:450,easing:'cubic-bezier(.22,1,.36,1)'};
+ function inset(r){return 'inset('+r.top+'px '+(innerWidth-r.right)+'px '+(innerHeight-r.bottom)+'px '+r.left+'px round 16px)'}
+ /* запоминаем выбор «на весь экран», чтобы он не сбрасывался после закрытия профиля */
+ var KEY='nvPfFull',mem=false;
+ try{mem=localStorage.getItem(KEY)==='1'}catch(e){}
+ function save(v){mem=v;try{localStorage.setItem(KEY,v?'1':'0')}catch(e){}}
+ function toggle(W,btn){
+  var card=W.querySelector('.nvm-card');if(!card||W._busy)return;
+  var full='inset(0px 0px 0px 0px round 0px)';
+  if(!W.classList.contains('nv-full')){
+   W._r=card.getBoundingClientRect();
+   W.classList.add('nv-full');
+   save(true);
+   card.animate([{clipPath:inset(W._r)},{clipPath:full}],EASE);
+   label(btn,true);
+  }else{
+   W._busy=true;
+   save(false);
+   var a=card.animate([{clipPath:full},{clipPath:inset(W._r)}],EASE);
+   a.onfinish=a.oncancel=function(){W.classList.remove('nv-full');W._busy=false;label(btn,false)};
+  }
+ }
+ function label(b,open){b.title=open?'Свернуть':'На весь экран';b.setAttribute('aria-label',b.title)}
+ function add(){
+  document.querySelectorAll('.nvm button[data-a="cz"]').forEach(function(row){
+   if(row.querySelector('.nv-fs-btn'))return;
+   var W=row.closest('.nvm'),b=document.createElement('span');
+   /* новое окно профиля: сразу разворачиваем, если в прошлый раз было развёрнуто */
+   if(mem&&!W._restored){var card=W.querySelector('.nvm-card');if(card){W._r=card.getBoundingClientRect();W.classList.add('nv-full')}}
+   W._restored=true;
+   b.className='nv-fs-btn';b.setAttribute('role','button');b.tabIndex=0;label(b,W.classList.contains('nv-full'));
+   b.innerHTML='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></svg>';
+   b.onclick=function(e){e.preventDefault();e.stopPropagation();toggle(W,b)};
+   b.onkeydown=function(e){if(e.key==='Enter'||e.key===' '){b.onclick(e)}};
+   row.appendChild(b);
+  });
+ }
+ new MutationObserver(add).observe(document.documentElement,{childList:true,subtree:true});
+ add();
+})();
+</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;700&family=Montserrat:wght@400;700&family=Nunito:wght@400;700&family=Comfortaa:wght@400;700&family=Exo+2:wght@400;700&family=Unbounded:wght@400;700&family=Oswald:wght@400;700&family=Caveat:wght@400;700&family=Pacifico&family=Lobster&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;700&family=Roboto+Slab:wght@400;700&family=PT+Sans:wght@400;700&family=PT+Serif:wght@400;700&family=Ubuntu:wght@400;700&family=Noto+Sans:wght@400;700&family=Fira+Sans:wght@400;700&family=IBM+Plex+Sans:wght@400;700&family=Source+Sans+3:wght@400;700&family=Jost:wght@400;700&family=Raleway:wght@400;700&family=Lora:wght@400;700&family=Yanone+Kaffeesatz:wght@400;700&family=Philosopher:wght@400;700&family=Amatic+SC:wght@400;700&family=Balsamiq+Sans:wght@400;700&family=Russo+One&family=Marck+Script&family=Bad+Script&family=Neucha&family=Pangolin&family=Kelly+Slab&family=Ruslan+Display&family=Press+Start+2P&display=swap">
+<style>.nvlg-list{max-height:55vh;overflow-y:auto}</style>
+<style>.nvcl h4{margin:12px 2px 6px;font-size:14px;opacity:.7}.nvcl button{display:flex;justify-content:space-between;gap:10px;width:100%;box-sizing:border-box;text-align:left;padding:11px 14px;margin-bottom:6px;border:0;border-radius:12px;background:rgba(120,120,128,.2);color:inherit;cursor:pointer;font:inherit}.nvcl button.on{outline:2px solid #7c5cff}.nvcl textarea{width:100%;box-sizing:border-box;min-height:60px;border-radius:12px;padding:10px;background:rgba(120,120,128,.15);color:inherit;border:0;margin-bottom:6px}.nvlg{max-height:80vh;overflow-y:auto}.nvlg>*{flex:none!important}.nvlg .nvlg-list{max-height:240px!important;overflow-y:auto!important}</style>
+<script id="nv-custom-lang">
+(function(){
+ function get(k){try{return localStorage.getItem(k)||''}catch(e){return ''}}
+ function set(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+ function map(s,m){return s.replace(/[а-яё]/gi,function(c){var r=m[c.toLowerCase()];return r===undefined?c:r})}
+ function words(s,f){return s.replace(/[а-яё]+/gi,f)}
+ function own(){var m={};get('nvclown').split(/[,\n;]+/).forEach(function(p){var x=p.split('=');var k=(x[0]||'').trim().toLowerCase();if(k&&x.length>1)m[k]=x[1].trim()});return m}
+ var T={
+  leet:['П7в5т (цифры)',function(s){return map(s.replace(/ри/gi,'7'),{'е':'5','а':'4','о':'0','з':'3','б':'6','ч':'4'})}],
+  rev:['Тевирп (наоборот)',function(s){return words(s,function(w){var r=w.toLowerCase().split('').reverse().join('');return w[0]!==w[0].toLowerCase()?r[0].toUpperCase()+r.slice(1):r})}],
+  zab:['ПрИвЕт (забор)',function(s){var i=0;return s.replace(/[а-яё]/gi,function(c){return i++%2?c.toLowerCase():c.toUpperCase()})}],
+  pad:['Превед (падонки)',function(s){return s.replace(/привет/gi,'превед').replace(/тся|ться/g,'ца').replace(/жи/g,'жы').replace(/ши/g,'шы').replace(/о/g,'а')}],
+  cat:['Мяу (кошачий)',function(s){return words(s,function(w){var m=w.length<4?'мя':'мяу';return w[0]!==w[0].toLowerCase()?m[0].toUpperCase()+m.slice(1):m})}],
+  old:['Старинный (съ ятями)',function(s){return words(s,function(w){return w.replace(/и(?=[аеёиоуыэюя])/g,'і').replace(/[бвгджзклмнпрстфхцчшщ]$/i,'$&ъ')})}],
+  lat:['Privet (латиница)',function(s){var m={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'yo',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'ts',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya'};return s.replace(/[а-яё]/gi,function(c){var r=m[c.toLowerCase()];return c!==c.toLowerCase()?r.charAt(0).toUpperCase()+r.slice(1):r})}],
+  own:['Свой язык',function(s){return map(s,own())}]
+ };
+ var cur=get('nvcl'),on=T[cur]&&(get('lng')||'ru').replace(/"/g,'')==='ru';
+ var SKIP='script,style,textarea,input,[contenteditable],#msgs,.nvcl';
+ var done=new WeakMap();
+ function fix(n){
+  var p=n.parentElement;if(!p||p.closest(SKIP))return;
+  var v=n.nodeValue;if(done.get(n)===v)return;
+  var out=T[cur][1](v);done.set(n,out);if(out!==v)n.nodeValue=out;
+ }
+ function walk(r){
+  if(r.nodeType===3){fix(r);return}
+  if(r.nodeType!==1)return;
+  var w=document.createTreeWalker(r,NodeFilter.SHOW_TEXT),n;while((n=w.nextNode()))fix(n);
+ }
+ function panel(){
+  var box=document.querySelector('.nvlg');if(!box||box.querySelector('.nvcl'))return;
+  var d=document.createElement('div');d.className='nvcl';
+  d.innerHTML='<h4>Кастомные языки</h4>'+Object.keys(T).map(function(k){return '<button type="button" data-cl="'+k+'" class="'+(on&&k===cur?'on':'')+'"><span>'+T[k][0]+'</span><span>'+(on&&k===cur?'✓':'')+'</span></button>'}).join('')+
+   '<textarea placeholder="Свой язык: буква=замена, через запятую. Например: а=@, о=0, с=$"></textarea>';
+  var ta=d.querySelector('textarea');ta.value=get('nvclown');ta.oninput=function(){set('nvclown',ta.value)};
+  var list=box.querySelector('.nvlg-list');list?list.after(d):box.appendChild(d);
+ }
+ window.addEventListener('click',function(e){
+  if(!e.target.closest)return;
+  var b=e.target.closest('[data-cl]');
+  if(b){e.stopPropagation();set('nvcl',b.dataset.cl);set('lng','ru');location.reload();return}
+  if(on&&e.target.closest('.nvlg [data-lg="ru"]')){e.stopPropagation();set('nvcl','');location.reload()}
+ },true);
+ new MutationObserver(function(list){
+  panel();
+  if(on)list.forEach(function(m){if(m.type==='characterData')fix(m.target);else m.addedNodes.forEach(walk)});
+ }).observe(document.body,{childList:true,subtree:true,characterData:true});
+ if(on)walk(document.body);
+})();
+</script>
+<style>.nvpoll-n{display:inline-block;min-width:20px;padding:0 6px;margin-right:8px;border-radius:10px;background:var(--ac,#6c5ce7);color:#fff;font-weight:700;line-height:20px;text-align:center;box-sizing:border-box}</style>
+<style id="nv-prof-glass">
+html body #nvprof{background:rgba(0,0,0,.35)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html body #nvprof>.c,html body #nvprof>.c.k{background:rgba(18,20,30,.55)!important;-webkit-backdrop-filter:blur(18px) saturate(160%)!important;backdrop-filter:blur(18px) saturate(160%)!important;border:1px solid rgba(255,255,255,.14)!important}
+html body #nvprof .ab button,html body #nvprof .fi{background:rgba(255,255,255,.08)!important}
+</style>
+<style id="nv-msgs-top">
+/* сообщения идут сверху вниз, первое стоит вверху */
+html body #msgs{justify-content:flex-start!important}
+/* ПК: аватар и имя собеседника у левого края шапки */
+@media(min-width:769px){
+ html body #chat #top:not(#_):not(#__){justify-content:flex-start!important;padding-left:14px!important}
+ html body #chat #top:not(#_):not(#__)>.back{display:none!important}
+ html body #chat #top:not(#_):not(#__)>#cAv{margin:0!important;order:0!important}
+ html body #chat #top:not(#_):not(#__)>.g{margin:0!important;order:0!important;align-items:flex-start!important}
+}
+</style>
+<script id="nv-empty-cleanup">
+/* когда появилось первое сообщение, убираем заглушку пустого чата: из-за неё шапка меняет вид */
+(function(){var m=document.getElementById('msgs');if(!m)return;
+ function clean(){if(m.querySelector(':scope>.b'))m.querySelectorAll(':scope>.nvhi-wrap').forEach(function(w){w.remove()})}
+ new MutationObserver(clean).observe(m,{childList:true});clean();
+})();
+</script>
+<script id="nv-bio-tap">
+/* нажатие на «О себе»: окно с полным текстом; свой текст можно изменить, чужой — скопировать */
+(function(){
+ function rowOf(t){
+  for(var e=t;e&&e!==document.body;e=e.parentElement){
+   var l=e.querySelector(':scope>.nvm-l,:scope>.mu');
+   if(l&&/^о себе$/i.test(l.textContent.trim()))return e;
+  }
+  return null}
+ function el(tag,css,text){var e=document.createElement(tag);e.style.cssText=css;if(text!=null)e.textContent=text;return e}
+ var BTN='font:600 15px system-ui,sans-serif;padding:11px 16px;border:0;border-radius:12px;cursor:pointer;flex:1;background:#2c2c2e;color:#fff';
+ function open(row){
+  var host=row.closest('[data-id]'),mineBox=row.closest('.nvm');
+  var val=row.querySelector(':scope>.nvm-v,:scope>div:not(.mu):not(.nvm-l)');
+  var text=val?val.innerText.trim():'';
+  var id=host&&host.dataset.id;
+  var own=id?id===ME.id:(mineBox?!mineBox.querySelector('[data-a="chat"]'):text===String(ME.bio||'').trim());
+  if(own)text=String(ME.bio||'');
+  var back=el('div','position:fixed;inset:0;z-index:2147482000;background:#000a;display:flex;align-items:center;justify-content:center;padding:16px');
+  var card=el('div','width:min(400px,100%);max-height:80vh;overflow:auto;background:#1c1c1e;color:#fff;border-radius:18px;padding:18px;display:grid;gap:12px;box-sizing:border-box');
+  card.appendChild(el('b','font:700 17px system-ui,sans-serif','О себе'));
+  var body;
+  if(own){body=el('textarea','width:100%;box-sizing:border-box;min-height:100px;resize:vertical;background:#2c2c2e;color:#fff;border:0;border-radius:12px;padding:12px;font:15px system-ui,sans-serif');body.maxLength=140;body.value=text}
+  else body=el('div','font:16px/1.45 system-ui,sans-serif;white-space:pre-wrap;word-break:break-word;user-select:text',text);
+  card.appendChild(body);
+  var bar=el('div','display:flex;gap:8px'),no=el('button',BTN,'Закрыть'),ok=el('button',BTN+';background:#2a7fff',own?'Сохранить':'Копировать');
+  bar.appendChild(no);bar.appendChild(ok);card.appendChild(bar);back.appendChild(card);document.body.appendChild(back);
+  if(back.animate){back.animate([{opacity:0},{opacity:1}],180);card.animate([{transform:'scale(.92)'},{transform:'none'}],{duration:240,easing:'cubic-bezier(.22,1,.36,1)'})}
+  function close(){back.remove();document.removeEventListener('keydown',key,true)}
+  function key(e){if(e.key==='Escape'){e.stopPropagation();close()}}
+  document.addEventListener('keydown',key,true);
+  back.onclick=function(e){e.stopPropagation();if(e.target===back)close()};
+  no.onclick=close;
+  ok.onclick=async function(){
+   if(!own){try{await navigator.clipboard.writeText(text);toast('Скопировано');close()}catch(e){toast('Не удалось скопировать')}return}
+   var v=body.value.trim().slice(0,140);ok.disabled=true;
+   try{await db.collection('users').doc(ME.id).update({bio:v});ME.bio=v;if(val&&val.isConnected)val.textContent=v;close();toast('Сохранено')}
+   catch(e){ok.disabled=false;toast('Не удалось сохранить')}
+  };
+ }
+ document.addEventListener('click',function(e){
+  if(!e.target.closest||e.target.closest('a,button,input,textarea,[data-a]'))return;
+  var row=rowOf(e.target);if(!row)return;
+  e.preventDefault();e.stopPropagation();open(row);
+ },true);
+ var st=document.createElement('style');
+ st.textContent='.nvm-info>div:has(>.nvm-l),.cd2:has(>.mu){cursor:pointer}';
+ document.head.appendChild(st);
+})();
+</script>
+<style id="nv-fpsfx-css">
+body.nvfx-msg #msgs .b.bnew,body.nvfx-win .ov>.sh{animation:none!important}
+.nvfx-ov{position:fixed;inset:0;z-index:2147481000;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:#000a}
+.nvfx{width:min(400px,100%);max-height:88vh;overflow:auto;box-sizing:border-box;padding:18px;border-radius:18px;background:#1c1c1e;color:#fff;font:15px system-ui,sans-serif}
+.nvfx h4{margin:14px 0 8px;font-size:13px;color:#9a9aa0}
+.nvfx .r{display:flex;flex-wrap:wrap;gap:8px}
+.nvfx button{border:0;border-radius:12px;padding:10px 13px;background:#2c2c2e;color:#fff;font:600 14px system-ui,sans-serif;cursor:pointer}
+.nvfx button.on{background:var(--ac,#6c5ce7)}
+.nvfx-demo{height:90px;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:14px;background:#111}
+.nvfx-demo div{padding:10px 16px;border-radius:16px;background:var(--ac,#6c5ce7)}
+</style>
+<script id="nv-fpsfx">
+/* FPS и готовые анимации: выбор частоты кадров и пресетов для новых сообщений и окон */
+(function(){
+ var FPS=[[15,'15'],[24,'24'],[30,'30'],[60,'60'],[0,'Макс.']];
+ var P={
+  app:['Как в приложении'],
+  fade:['Плавная',350,[{opacity:0},{opacity:1}]],
+  slide:['Выезд снизу',400,[{opacity:0,translate:'0 30px'},{opacity:1,translate:'0 0'}]],
+  side:['Выезд сбоку',420,[{opacity:0,translate:'60px 0'},{opacity:1,translate:'0 0'}]],
+  pop:['Пружина',550,[{opacity:0,scale:'.5'},{opacity:1,scale:'1.08',offset:.6},{scale:'.97',offset:.8},{opacity:1,scale:'1'}]],
+  zoom:['Зум',350,[{opacity:0,scale:'1.3'},{opacity:1,scale:'1'}]],
+  flip:['Переворот',550,[{opacity:0,rotate:'x 90deg'},{opacity:1,rotate:'x 0deg'}]],
+  spin:['Вращение',600,[{opacity:0,rotate:'-180deg',scale:'.3'},{opacity:1,rotate:'0deg',scale:'1'}]],
+  blur:['Из размытия',500,[{opacity:0,filter:'blur(12px)'},{opacity:1,filter:'blur(0px)'}]]
+ };
+ var S={fps:0,msg:'app',win:'app'};
+ try{Object.assign(S,JSON.parse(localStorage.getItem('nvfx')||'{}'))}catch(e){}
+ function save(){try{localStorage.setItem('nvfx',JSON.stringify(S))}catch(e){}apply()}
+ function off(){var c=document.body.classList;return c.contains('lite')||c.contains('nomo')||c.contains('noanim')||matchMedia('(prefers-reduced-motion:reduce)').matches}
+ function apply(){var c=document.body.classList;c.toggle('nvfx-msg',S.msg!=='app');c.toggle('nvfx-win',S.win!=='app')}
+ /* анимацией управляем сами: двигаем время шагами по 1000/FPS */
+ var list=[],raf=0;
+ function tick(now){
+  raf=0;
+  list=list.filter(function(x){
+   if(x.a.playState==='finished'||x.a.playState==='idle'||!x.el.isConnected){x.a.cancel();return false}
+   if(x.t0==null)x.t0=now;
+   var step=1000/x.fps,t=Math.floor((now-x.t0+1)/step)*step;
+   if(now-x.t0>=x.d){x.a.cancel();return false}
+   x.a.currentTime=Math.min(t,x.d);return true;
+  });
+  if(list.length)raf=requestAnimationFrame(tick);
+ }
+ function run(el,key){
+  var p=P[key];if(!p||!p[2]||!el.animate)return;
+  var a=el.animate(p[2],{duration:p[1],easing:'cubic-bezier(.22,1,.36,1)'});
+  if(!S.fps)return;
+  a.pause();a.currentTime=0;list.push({a:a,el:el,d:p[1],fps:S.fps,t0:null});
+  if(!raf)raf=requestAnimationFrame(tick);
+ }
+ function open(){
+  var o=document.createElement('div');o.className='nvfx-ov';
+  o.innerHTML='<div class="nvfx"><b style="font-size:18px">FPS и анимации</b><div class="body"></div></div>';
+  var body=o.querySelector('.body');
+  function row(title,key,items){return '<h4>'+title+'</h4><div class="r">'+items.map(function(i){return '<button type="button" data-f="'+key+'" data-v="'+i[0]+'" class="'+(String(S[key])===String(i[0])?'on':'')+'">'+i[1]+'</button>'}).join('')+'</div>'}
+  function draw(){
+   var presets=Object.keys(P).map(function(k){return [k,P[k][0]]});
+   body.innerHTML=row('Частота кадров','fps',FPS)+row('Анимация сообщений','msg',presets)+row('Анимация окон','win',presets)+
+    '<h4>Предпросмотр</h4><div class="nvfx-demo"><div>Привет! 👋</div></div>'+
+    (off()?'<h4>Сейчас анимации отключены (лёгкий режим или энергосбережение), в чате они не проиграются.</h4>':'')+
+    '<div class="r" style="margin-top:14px"><button type="button" data-play="msg">▶ Сообщение</button><button type="button" data-play="win">▶ Окно</button><button type="button" data-close="1">Готово</button></div>';
+  }
+  function play(k){run(body.querySelector('.nvfx-demo>div'),S[k])}
+  o.addEventListener('click',function(e){
+   e.stopPropagation();
+   var b=e.target.closest('button');
+   if(!b){if(e.target===o)o.remove();return}
+   if(b.dataset.close){o.remove();return}
+   if(b.dataset.play){play(b.dataset.play);return}
+   var k=b.dataset.f;S[k]=k==='fps'?+b.dataset.v:b.dataset.v;save();
+   var top=o.firstChild.scrollTop;draw();o.firstChild.scrollTop=top;play(k==='win'?'win':'msg');
+  });
+  draw();document.body.appendChild(o);
+ }
+ function button(){
+  var b=document.createElement('button');b.type='button';b.textContent='Выбрать ›';b.onclick=function(e){e.stopPropagation();open()};
+  var d=document.createElement('div');d.className='set nvfx-row';d.textContent='FPS и анимации';d.appendChild(b);return d;
+ }
+ new MutationObserver(function(recs){
+  var t=document.getElementById('tnm'),row=t&&t.closest('.set');
+  if(row&&!row.parentNode.querySelector('.nvfx-row'))row.after(button());
+  var phone=document.querySelector('.pd.nvsm');
+  if(phone&&!phone.querySelector('.nvfx-row'))phone.appendChild(button());
+  if(off())return;
+  recs.forEach(function(m){
+   if(m.type==='attributes'){
+    var el=m.target;
+    if(S.msg!=='app'&&el.matches('#msgs .b.bnew')&&!/\bbnew\b/.test(m.oldValue||''))run(el,S.msg);
+    return;
+   }
+   m.addedNodes.forEach(function(n){
+    if(n.nodeType!==1||S.win==='app')return;
+    var sh=n.matches('.ov')?n.querySelector(':scope>.sh'):null;if(sh)run(sh,S.win);
+   });
+  });
+ }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class'],attributeOldValue:true});
+ apply();
+})();
+</script>
+<style id="nv-avview-dim">
+@media (min-width:769px){
+ html body .nvav-bg:not(#_){background:rgba(0,0,0,.4)!important}
+ html body:has(.nvav-bg) .ov:not(#_){background:transparent!important}
+ html body .nvav-bg:not(#_) .nvav-cap{padding:8px 18px;border-radius:14px;background:rgba(0,0,0,.65)}
+}
+</style>
+<style id="nv-top-align">
+html body #chat:not(#_):not(#__):not(:has(#msgs .nvhi-wrap)) #top{align-items:center!important}
+html body #chat:not(#_):not(#__):not(:has(#msgs .nvhi-wrap)) #top>#cAv{width:44px!important;height:44px!important;min-width:44px!important;align-self:center!important}
+html body #chat:not(#_):not(#__):not(:has(#msgs .nvhi-wrap)) #top>.g{height:44px!important;display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:flex-start!important;align-self:center!important;gap:2px!important}
+html body #chat:not(#_):not(#__):not(:has(#msgs .nvhi-wrap)) #top>.g>#cNm{display:flex!important;align-items:center!important;gap:6px!important;height:22px!important;line-height:22px!important;margin:0!important;padding:0!important}
+html body #chat:not(#_):not(#__):not(:has(#msgs .nvhi-wrap)) #top>.g>#cNm>*{margin-top:0!important;margin-bottom:0!important;flex:none}
+html body #chat:not(#_):not(#__):not(:has(#msgs .nvhi-wrap)) #top>.g>#cUn{height:18px!important;min-height:0!important;line-height:18px!important;margin:0!important;padding:0!important}
+</style>
+<script id="nv-reset-pass">
+/* «Забыли PIN?» без второго устройства: сброс по паролю аккаунта (только если он был задан) */
+(function(){
+ var link=document.getElementById('forgot'),go=document.getElementById('go');
+ if(!link||!go)return;
+ var inp=document.createElement('input');inp.type='password';inp.placeholder='Пароль аккаунта';inp.autocomplete='off';inp.style.display='none';go.before(inp);var row=inp;
+ var css=document.createElement('style');css.textContent='html body #auth input[placeholder="Пароль аккаунта"]{order:10}';document.head.appendChild(css);
+ var a=document.createElement('div');a.className='mu';a.style.cssText='display:none;cursor:pointer;color:var(--ac);text-align:center;margin-top:8px';
+ a.textContent='Нет устройства? Сбросить по паролю аккаунта';link.after(a);
+ css.textContent+='html body #auth .nv-rp{order:14}';a.classList.add('nv-rp');
+ function sync(){
+  var on=!!window.FORGOT&&!window.RESET_ID&&link.style.display!=='none';
+  a.style.display=on?'':'none';
+  if(a.dataset.open&&!on){delete a.dataset.open;row.style.display='none';inp.value=''}
+ }
+ new MutationObserver(sync).observe(link,{childList:true,characterData:true,subtree:true,attributes:true});
+ new MutationObserver(sync).observe(go,{childList:true,attributes:true});
+ a.onclick=async function(){
+  var err=function(m){document.getElementById('aerr').textContent=m};
+  if(!window.USR_OK)return err('Подождите, данные загружаются…');
+  var un=document.getElementById('un').value.trim().replace(/^@/,'').toLowerCase(),phone=normPhone(document.getElementById('cc').value,document.getElementById('ph').value);
+  var t=Object.values(USERS).filter(function(u){return u.un===un&&samePhone(u.phone,phone)}).sort(function(x,y){return(x.ts||0)-(y.ts||0)})[0];
+  if(!t)return err('Профиль с таким @юзернеймом и номером не найден');
+  if(!t.accPassH)return err('Пароль аккаунта не был задан. Обратитесь к администратору приложения');
+  if(!a.dataset.open){a.dataset.open='1';row.style.display='';inp.value='';inp.focus();a.textContent='Проверить пароль';return err('Введите пароль аккаунта и нажмите «Проверить пароль»')}
+  var key='lockUntil_'+t.id;
+  if((+LS.g(key)||0)>Date.now())return err('Слишком много попыток. Попробуйте через 5 минут');
+  var ok=false;try{ok=(await pinKey(inp.value,t.accPassS))===t.accPassH}catch(e){}
+  if(!ok){var n=(+LS.g('pf_'+t.id)||0)+1;if(n>=5){LS.s(key,String(Date.now()+300000));n=0}LS.s('pf_'+t.id,String(n));return err('Неверный пароль')}
+  LS.s('pf_'+t.id,'0');if(window.RESET_UNSUB)window.RESET_UNSUB();
+  window.RESET_ID=t.id;delete a.dataset.open;a.style.display='none';row.style.display='none';inp.value='';
+  var pin=document.getElementById('pin');pin.style.display='';pin.value='';pin.placeholder='Новый PIN (4–8 цифр)';
+  go.disabled=false;go.textContent='Сохранить PIN';err('Пароль принят. Введите новый PIN');
+ };
+ link.addEventListener('click',function(){a.textContent='Нет устройства? Сбросить по паролю аккаунта';setTimeout(sync)});
+})();
+</script>
+<script id="nv-dev-limit">
+/* Лимит устройств: Приватность → «Сколько устройств может заходить». Лишний вход получает errors :3 */
+(function(){
+ var OPT=[[1,'Только 1'],[2,'2'],[3,'3'],[5,'5'],[0,'Без лимита']],WEEK=7*864e5;
+ function others(u){var k=u.kick||[];return (u.sess||[]).filter(function(x){return x.id!==SID&&k.indexOf(x.id)<0&&Date.now()-x.t<WEEK})}
+ var login=window.loginAs;
+ window.loginAs=async function(ex){
+  var u=ex;
+  try{var d=await db.collection('users').doc(ex.id).get();if(d.exists())u=d.data()}catch(e){}
+  var max=+u.devMax||0;
+  if(max&&others(u).length>=max){
+   try{await alertTo(ex.id,{result:'вход заблокирован: лимит устройств'})}catch(e){}
+   document.getElementById('aerr').textContent='errors :3 — достигнут лимит устройств ('+max+'). Выйдите из аккаунта на другом устройстве.';
+   return;
+  }
+  return login.apply(this,arguments);
+ };
+ /* при выходе освобождаем своё место */
+ ['logoutAll','switchAcc'].forEach(function(n){
+  var f=window[n];if(!f)return;
+  window[n]=async function(){
+   try{if(ME&&ME.id)await Promise.race([db.collection('users').doc(ME.id).update({sess:(ME.sess||[]).filter(function(x){return x.id!==SID})}),new Promise(function(r){setTimeout(r,2500)})])}catch(e){}
+   return f.apply(this,arguments);
+  };
+ });
+ function row(){
+  var d=document.createElement('div');d.className='set';d.id='nvdevmax';
+  d.innerHTML='<span>Сколько устройств может заходить<br><small class="mu">Лишнее увидит errors :3</small></span><select>'+OPT.map(function(o){return '<option value="'+o[0]+'">'+o[1]+'</option>'}).join('')+'</select>';
+  var s=d.querySelector('select');s.value=String(+ME.devMax||0);
+  s.onclick=function(e){e.stopPropagation()};
+  s.onchange=async function(e){
+   e.stopPropagation();var n=+s.value;
+   try{
+    await db.collection('users').doc(ME.id).update({devMax:n});ME.devMax=n;toast('Сохранено');
+    var o=others(ME);
+    if(n&&o.length>=n&&window.nvKick&&await showConfirm('Сейчас вход есть ещё на других устройствах: '+o.length+'. Завершить эти сеансы?'))await window.nvKick(o.map(function(x){return x.id}));
+   }catch(x){s.value=String(+ME.devMax||0);toast('Не удалось сохранить')}
+  };
+  return d;
+ }
+ new MutationObserver(function(){
+  var a=document.getElementById('nvsessrow');
+  if(a&&!document.getElementById('nvdevmax'))a.after(row());
+ }).observe(document.body,{childList:true,subtree:true});
+})();
+</script>
 </body></html>
